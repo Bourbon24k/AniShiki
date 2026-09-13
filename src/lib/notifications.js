@@ -16,61 +16,7 @@ const EPISODE_SYNC_KEY = 'episode_sync_at';
 const SYNC_INTERVAL = 30 * 60 * 1000; // не чаще раза в полчаса
 const SYNC_LIMIT = 12; // столько тайтлов проверяем за проход
 
-/**
- * Описание системного уведомления. Данные из базы должны быть полезны и в
- * шторке ОС: «Новое уведомление» не объясняет человеку, зачем открывать
- * приложение. Старые строки тоже приводим к осмысленному тексту.
- */
-export function notificationCopy(row = {}) {
-	const type = String(row.type || '');
-	const title = String(row.title || '').trim();
-	const body = String(row.body || '').trim();
-	if (title && title.toLowerCase() !== 'новое уведомление') {
-		return { title, body: body || fallbackBody(type) };
-	}
-	if (type === 'friend_request') return { title: 'Новая заявка в друзья', body: body || 'Откройте раздел «Друзья», чтобы ответить.' };
-	if (type === 'friend_accepted') return { title: 'Заявка в друзья принята', body: body || 'Теперь вы друзья.' };
-	if (type === 'comment') return { title: 'Новый ответ на комментарий', body: body || 'Откройте релиз, чтобы прочитать ответ.' };
-	if (type === 'episode') return { title: 'Новая серия', body: body || 'Вышла новая серия в тайтле из списка «Смотрю».' };
-	return { title: 'Новое событие в AniShiki', body: body || 'Откройте раздел «События», чтобы посмотреть подробности.' };
-}
-
-/** Текст события Anixart для системной шторки (API не отдаёт готовый title). */
-export function anixartNotificationCopy(row = {}) {
-	const type = String(row.type || '');
-	const who = row.by_profile?.login || row.profile?.login || '';
-	const release = typeof row.release === 'object' ? row.release : null;
-	if (type === 'friend') {
-		return {
-			title: who ? `${who}: друзья` : 'Событие в друзьях',
-			body: row.status === 'request' ? 'Отправил(а) заявку в друзья' : 'Добавил(а) вас в друзья',
-			url: row.by_profile?.id || row.profile?.id ? `/profile/${row.by_profile?.id || row.profile?.id}` : '/friends'
-		};
-	}
-	if (type === 'releaseComment') {
-		return { title: who ? `${who} ответил(а) на комментарий` : 'Новый ответ на комментарий', body: row.comment?.message || 'Откройте релиз, чтобы прочитать ответ.', url: row.comment?.release?.id ? `/release/${row.comment.release.id}` : '/notifications' };
-	}
-	if (type === 'collectionComment') {
-		return { title: who ? `${who} ответил(а) в коллекции` : 'Новый комментарий в коллекции', body: row.comment?.message || 'Откройте коллекцию, чтобы прочитать ответ.', url: row.collection?.id ? `/collection/${row.collection.id}` : '/collections' };
-	}
-	if (type === 'relatedRelease') {
-		return { title: 'Новый связанный релиз', body: release?.title_ru || release?.title || 'Откройте карточку, чтобы посмотреть.', url: release?.id ? `/release/${release.id}` : '/notifications' };
-	}
-	const title = release?.title_ru || release?.title || row.title || 'Новая серия';
-	return {
-		title: `Новая серия: ${title}`,
-		body: row.episode?.name || row.message || 'Серия доступна к просмотру.',
-		url: release?.id || row.release ? `/release/${release?.id || row.release}` : '/notifications'
-	};
-}
-
-function fallbackBody(type) {
-	if (type === 'friend_request') return 'Откройте раздел «Друзья», чтобы ответить.';
-	if (type === 'friend_accepted') return 'Теперь вы друзья.';
-	if (type === 'comment') return 'Откройте релиз, чтобы прочитать ответ.';
-	if (type === 'episode') return 'Вышла новая серия в тайтле из списка «Смотрю».';
-	return '';
-}
+export { notificationCopy, anixartNotificationCopy } from './notification-copy.js';
 
 /**
  * Подписка на вставки в таблицу уведомлений. До этого новые строки становились
@@ -185,10 +131,10 @@ export async function notify(userId, { type, title, body, releaseId, image, url 
 }
 
 /** Уведомление самому себе (новые серии). */
-async function notifySelf({ type, title, body, releaseId, image, url }) {
+async function notifySelf({ type, title, body, releaseId, image, url, eventKey }) {
 	if (!supabase || !uid()) return;
 	try {
-		const { error } = await supabase.from('notifications').insert({
+		let { error } = await supabase.from('notifications').insert({
 			user_id: uid(),
 			actor_id: uid(),
 			type,
@@ -196,8 +142,14 @@ async function notifySelf({ type, title, body, releaseId, image, url }) {
 			body: body ?? null,
 			release_id: releaseId ?? null,
 			image: image ?? null,
-			url: url ?? null
+			url: url ?? null,
+			event_key: eventKey
 		});
+		if (error?.code === '23505') return false;
+		if (error?.code === 'PGRST204' || error?.code === '42703') {
+			// До применения миграции новые серии продолжают работать локально.
+			({ error } = await supabase.from('notifications').insert({ user_id: uid(), actor_id: uid(), type, title, body, release_id: releaseId, image, url }));
+		}
 		if (error) throw error;
 		return true;
 	} catch (e) {
@@ -208,7 +160,7 @@ async function notifySelf({ type, title, body, releaseId, image, url }) {
 
 function readMarks() {
 	try {
-		return JSON.parse(localStorage.getItem(EPISODE_MARK_KEY) || '{}');
+		return JSON.parse(localStorage.getItem(`${EPISODE_MARK_KEY}:${uid()}`) || '{}');
 	} catch {
 		return {};
 	}
@@ -216,7 +168,7 @@ function readMarks() {
 
 function writeMarks(marks) {
 	try {
-		localStorage.setItem(EPISODE_MARK_KEY, JSON.stringify(marks));
+		localStorage.setItem(`${EPISODE_MARK_KEY}:${uid()}`, JSON.stringify(marks));
 	} catch {
 		/* приватный режим / переполнение */
 	}
@@ -225,7 +177,7 @@ function writeMarks(marks) {
 /** Сколько времени осталось до следующей допустимой проверки, мс. */
 export function nextSyncIn() {
 	try {
-		const last = Number(localStorage.getItem(EPISODE_SYNC_KEY) || 0);
+		const last = Number(localStorage.getItem(`${EPISODE_SYNC_KEY}:${uid()}`) || 0);
 		return Math.max(0, SYNC_INTERVAL - (Date.now() - last));
 	} catch {
 		return 0;
@@ -235,7 +187,7 @@ export function nextSyncIn() {
 /** Разрешить следующей проверке пройти прямо сейчас (кнопка «Обновить»). */
 export function forceNextSync() {
 	try {
-		localStorage.removeItem(EPISODE_SYNC_KEY);
+		localStorage.removeItem(`${EPISODE_SYNC_KEY}:${uid()}`);
 	} catch {
 		/* приватный режим */
 	}
@@ -251,9 +203,9 @@ export async function syncEpisodeNotifications() {
 	if (!api) return 0;
 
 	try {
-		const last = Number(localStorage.getItem(EPISODE_SYNC_KEY) || 0);
+		const last = Number(localStorage.getItem(`${EPISODE_SYNC_KEY}:${uid()}`) || 0);
 		if (Date.now() - last < SYNC_INTERVAL) return 0;
-		localStorage.setItem(EPISODE_SYNC_KEY, String(Date.now()));
+		localStorage.setItem(`${EPISODE_SYNC_KEY}:${uid()}`, String(Date.now()));
 	} catch {
 		/* без localStorage просто идём дальше */
 	}
@@ -296,15 +248,17 @@ export async function syncEpisodeNotifications() {
 			? `Вышла ${update.last_episode_update_name}`
 			: 'Вышла новая серия';
 		const url = `/release/${release.id}`;
-		await notifySelf({
+		const inserted = await notifySelf({
 			type: 'episode',
 			title,
 			body,
+			eventKey: `episode:${release.id}:${stamp}`,
 			releaseId: release.id,
 			image: release.image || release.poster || null,
 			url
 		});
-		// Плюс системное уведомление — чтобы узнать о серии, не открывая приложение.
+		if (!inserted) continue;
+		// Локальная доставка возможна только пока браузер исполняет страницу.
 		// Если разрешения нет, вызов молча вернёт false.
 		showLocalNotification({ title, body, url, tag: `episode-${release.id}` }).catch(() => {});
 		created += 1;

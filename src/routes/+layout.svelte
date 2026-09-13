@@ -12,6 +12,7 @@
 	import SlideMenu from '$lib/components/SlideMenu.svelte';
 	import Toast from '$lib/components/Toast.svelte';
 	import InstallBanner from '$lib/components/InstallBanner.svelte';
+	import { syncPushAccount } from '$lib/push';
 	import { initPwa, setAppBadge, showLocalNotification } from '$lib/pwa';
 	import { initShell, swipeBack, rememberScroll, recallScroll, standalone } from '$lib/ios';
 	import { authReady, siteSession } from '$lib/stores/auth';
@@ -23,6 +24,11 @@
 		notificationCopy,
 		anixartNotificationCopy
 	} from '$lib/notifications';
+
+	$: if (browser && $authReady) {
+		$userToken; $siteSession;
+		syncPushAccount();
+	}
 
 	let isMobile = false;
 	let viewport;

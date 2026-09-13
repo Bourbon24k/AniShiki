@@ -7,6 +7,7 @@
 	 * запрос разрешения на системные уведомления, если оно ещё не выдано.
 	 */
 	import { onMount, onDestroy } from 'svelte';
+	import { anixartNotificationCopy, notificationCopy, notificationKey, mergeNotifications, notificationDeleteType } from '$lib/notification-copy';
 	import { getApi } from '$lib/api';
 	import { userToken, notificationCount, showToast } from '$lib/stores';
 	import { authReady, siteSession } from '$lib/stores/auth';
@@ -18,7 +19,8 @@
 		forceNextSync,
 		watchNotifications
 	} from '$lib/notifications';
-	import { notificationPermission, requestNotifications, standalone } from '$lib/pwa';
+	import { pushState, pushError, refreshPush } from '$lib/push';
+	import { notificationPermission, requestNotifications } from '$lib/pwa';
 	import { timeAgo } from '$lib/utils';
 	import { haptic } from '$lib/ios';
 	import Icon from '$lib/components/Icon.svelte';
@@ -46,7 +48,7 @@
 	function group(n) {
 		const type = String(n.type || '');
 		if (type === 'episode' || type === 'relatedRelease') return 'episode';
-		if (type.toLowerCase().includes('comment')) return 'comment';
+		if (type.toLowerCase().includes('comment') || type === 'myCollection' || type === 'myArticle') return 'comment';
 		if (type.startsWith('friend')) return 'friend';
 		return 'other';
 	}
@@ -113,8 +115,10 @@
 		try {
 			const data = await getApi().notification.getNotifications(pageNum);
 			const list = data?.content || [];
-			items = reset ? list : [...items, ...list];
-			hasMore = pageNum < (data?.total_page_count ?? 1) - 1;
+			items = mergeNotifications(reset ? [] : items, list);
+			hasMore = data?.total_page_count > 0
+				? pageNum < data.total_page_count - 1
+				: list.length >= (data?.size || 20);
 			if (reset) {
 				getApi().notification.readNotifications().catch(() => {});
 				notificationCount.set(0);
@@ -134,30 +138,17 @@
 		load(false);
 	}
 
-	/** Anixart удаляет уведомление по паре «тип + id». */
-	function apiType(n) {
-		switch (n.type) {
-			case 'friend':
-				return 'friend';
-			case 'relatedRelease':
-				return 'related/release';
-			case 'releaseComment':
-				return 'releaseComment';
-			case 'collectionComment':
-				return 'collectionComment';
-			case 'article':
-				return 'article';
-			default:
-				return 'episode';
-		}
-	}
 
 	async function drop(n) {
+		if (!notificationDeleteType(n)) {
+			showToast('Удаление этого типа события пока не поддерживается', 'error');
+			return;
+		}
 		haptic('light');
 		const backup = items;
-		items = items.filter((x) => x.id !== n.id);
+		items = items.filter((x) => notificationKey(x) !== notificationKey(n));
 		try {
-			await getApi().notification.removeNotification(apiType(n), n.id);
+			await getApi().notification.removeNotification(notificationDeleteType(n), n.id);
 		} catch (e) {
 			console.error('drop notification', e);
 			items = backup;
@@ -197,50 +188,6 @@
 		refreshing = false;
 	}
 
-	/** Человекочитаемое описание события Anixart. */
-	function describe(n) {
-		const who = n.by_profile?.login || n.profile?.login || '';
-		switch (n.type) {
-			case 'friend':
-				return {
-					text: `${who} ${n.status === 'request' ? 'отправил заявку в друзья' : 'добавил вас в друзья'}`,
-					href: `/profile/${n.by_profile?.id || n.profile?.id}`,
-					avatar: n.by_profile?.avatar || n.profile?.avatar
-				};
-			case 'relatedRelease': {
-				const rid = typeof n.release === 'object' ? n.release.id : n.release;
-				const title = typeof n.release === 'object' ? n.release.title_ru : 'релиз';
-				return {
-					text: `Новый связанный релиз: ${title}`,
-					href: `/release/${rid}`,
-					image: typeof n.release === 'object' ? n.release.image : null
-				};
-			}
-			case 'releaseComment':
-				return {
-					text: `${who} ответил на ваш комментарий`,
-					href: `/release/${n.comment?.release?.id || ''}`,
-					avatar: n.profile?.avatar
-				};
-			case 'collectionComment':
-				return {
-					text: `${who} ответил в коллекции`,
-					href: n.collection?.id ? `/collection/${n.collection.id}` : '/collections',
-					avatar: n.profile?.avatar
-				};
-			case 'article':
-				return { text: `${who} опубликовал статью`, href: '/feed', avatar: n.profile?.avatar };
-			default: {
-				const rid = typeof n.release === 'object' ? n.release.id : n.release;
-				const title = typeof n.release === 'object' ? n.release.title_ru : null;
-				return {
-					text: title ? `Новая серия: ${title}` : 'Новое уведомление',
-					href: rid ? `/release/${rid}` : '#',
-					image: typeof n.release === 'object' ? n.release.image : null
-				};
-			}
-		}
-	}
 
 	function siteIcon(type) {
 		if (type === 'friend_request' || type === 'friend_accepted') return 'friends';
@@ -272,19 +219,26 @@
 			</div>
 		</div>
 
-		{#if $notificationPermission === 'default' && ($userToken || $siteSession)}
-			<button class="permission" on:click={requestNotifications}>
+		{#if $userToken || $siteSession}
+			<div class="permission">
 				<Icon name="notification" size={18} />
 				<span>
-					<b>Включить системные уведомления</b>
-					{#if !$standalone}
-						<i>На iPhone работает после установки приложения на экран «Домой»</i>
-					{:else}
-						<i>Сообщим о новой серии, даже когда приложение закрыто</i>
-					{/if}
+					<b>{$pushState === 'on' ? 'Фоновые уведомления подключены' : 'Уведомления на устройстве'}</b>
+					<i>
+						{#if $pushState === 'on'}Новые события будут приходить, когда приложение закрыто
+						{:else if $notificationPermission === 'denied'}Разрешите уведомления для AniShiki в настройках устройства
+						{:else if $pushState === 'unsupported'}На iPhone нужны iOS 16.4 или новее и запуск через иконку на экране «Домой»
+						{:else if $pushState === 'loading'}Проверяем подключение…
+						{:else if $pushError}{$pushError}
+						{:else}Включите доставку новых серий, ответов и заявок в друзья{/if}
+					</i>
 				</span>
-				<Icon name="chevronRight" size={18} />
-			</button>
+				{#if $pushState === 'unavailable'}
+					<button class="clear" on:click={refreshPush}>Повторить</button>
+				{:else if ['off', 'error'].includes($pushState) && $notificationPermission !== 'denied'}
+					<button class="clear" on:click={requestNotifications}>Включить</button>
+				{/if}
+			</div>
 		{/if}
 
 		{#if !$userToken && !$siteSession}
@@ -309,7 +263,7 @@
 				<p class="empty">{filter === 'all' ? 'Пока ничего не происходило' : 'В этой группе пусто'}</p>
 			{:else if siteOnly}
 				<div class="list">
-					{#each visible as n (n.id)}
+					{#each visible as n (notificationKey(n))}
 						<a class="notif" class:new={!n.is_read} href={n.url || '#'}>
 							<div class="ico">
 								{#if n.image}
@@ -319,8 +273,8 @@
 								{/if}
 							</div>
 							<div class="body">
-								<p>{n.title}</p>
-								{#if n.body}<p class="sub">{n.body}</p>{/if}
+								<p>{notificationCopy(n).title}</p>
+								{#if notificationCopy(n).body}<p class="sub">{notificationCopy(n).body}</p>{/if}
 								<span class="time">{timeAgo(new Date(n.created_at).getTime() / 1000)}</span>
 							</div>
 							<button
@@ -335,9 +289,9 @@
 				</div>
 			{:else}
 				<div class="list">
-					{#each visible as n (n.id)}
-						{@const d = describe(n)}
-						<a class="notif" class:new={n.is_new} href={d.href}>
+					{#each visible as n (notificationKey(n))}
+						{@const d = anixartNotificationCopy(n)}
+						<a class="notif" class:new={n.is_new} href={d.url}>
 							<div class="ico">
 								{#if d.avatar}
 									<img src={d.avatar} alt="" referrerpolicy="no-referrer" loading="lazy" />
@@ -348,7 +302,8 @@
 								{/if}
 							</div>
 							<div class="body">
-								<p>{d.text}</p>
+								<p>{d.title}</p>
+								{#if d.body}<p class="sub">{d.body}</p>{/if}
 								<span class="time">{timeAgo(n.timestamp)}</span>
 							</div>
 							{#if n.is_new}<span class="dot"></span>{/if}

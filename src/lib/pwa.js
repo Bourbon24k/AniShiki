@@ -3,7 +3,8 @@
  * Всё, что касается поведения оболочки на iOS, живёт в $lib/ios.
  */
 import { browser } from '$app/environment';
-import { writable } from 'svelte/store';
+import { refreshPush, canEnablePush, enablePush, pushState, pushError } from './push';
+import { get, writable } from 'svelte/store';
 import { standalone, detectStandalone, isIosSafari } from './ios';
 
 export { standalone, isIosSafari };
@@ -56,12 +57,15 @@ export function applyUpdate() {
 export async function requestNotifications() {
 	if (!browser || typeof Notification === 'undefined') return 'unsupported';
 	try {
+		if (!canEnablePush()) return 'unavailable';
 		const result = await Notification.requestPermission();
 		notificationPermission.set(result);
-		return result;
+		return result === 'granted' ? await enablePush() : result;
 	} catch (e) {
 		console.error('notification permission', e);
-		return 'denied';
+		pushState.set('error');
+		pushError.set('Не удалось подключить уведомления. Попробуйте ещё раз.');
+		return 'error';
 	}
 }
 
@@ -73,7 +77,7 @@ export async function requestNotifications() {
  */
 export async function showLocalNotification({ title, body, url, tag, image }) {
 	if (!browser || typeof Notification === 'undefined') return false;
-	if (Notification.permission !== 'granted') return false;
+	if (Notification.permission !== 'granted' || get(pushState) === 'on') return false;
 	try {
 		const registration = await navigator.serviceWorker?.ready;
 		const options = {
@@ -111,6 +115,7 @@ export function initPwa(onNavigate) {
 	if (!browser) return () => {};
 
 	standalone.set(detectStandalone());
+	refreshPush();
 	if (typeof Notification !== 'undefined') notificationPermission.set(Notification.permission);
 
 	const onBeforeInstall = (event) => {
@@ -123,6 +128,12 @@ export function initPwa(onNavigate) {
 	};
 	window.addEventListener('beforeinstallprompt', onBeforeInstall);
 	window.addEventListener('appinstalled', onInstalled);
+	const onVisible = () => {
+		if (document.visibilityState !== 'visible') return;
+		if (typeof Notification !== 'undefined') notificationPermission.set(Notification.permission);
+		refreshPush();
+	};
+	document.addEventListener('visibilitychange', onVisible);
 
 	// Перезагружаем страницу только после того, как её об этом попросили
 	// кнопкой «Обновить». Первый clients.claim() тоже меняет контроллер — без
@@ -164,6 +175,7 @@ export function initPwa(onNavigate) {
 	return () => {
 		window.removeEventListener('beforeinstallprompt', onBeforeInstall);
 		window.removeEventListener('appinstalled', onInstalled);
+		document.removeEventListener('visibilitychange', onVisible);
 		navigator.serviceWorker?.removeEventListener('controllerchange', onControllerChange);
 		navigator.serviceWorker?.removeEventListener('message', onMessage);
 	};

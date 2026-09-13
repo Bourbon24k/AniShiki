@@ -8,6 +8,14 @@ alter table public.profiles
   add column if not exists is_my_collection_comment_notifications_enabled boolean not null default true,
   add column if not exists is_report_process_notifications_enabled boolean not null default true;
 
+-- Эти флаги были в первых строках профилей. На чистой базе их ещё нет,
+-- поэтому добавляем перед переносом значений в числовые режимы приватности.
+alter table public.profiles
+  add column if not exists is_stats_hidden boolean not null default false,
+  add column if not exists is_counts_hidden boolean not null default false,
+  add column if not exists is_social_hidden boolean not null default false,
+  add column if not exists is_friend_requests_disallowed boolean not null default false;
+
 -- Полный аналог privacy_* Anixart: 0 — всем, 1 — друзьям, 2 — никому.
 -- В отличие от старых булевых флагов состояние «только друзьям» теперь
 -- применяется и интерфейсом, и RLS правилами статистики.

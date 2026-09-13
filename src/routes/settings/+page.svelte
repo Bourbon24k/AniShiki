@@ -7,6 +7,7 @@
 	 * аватар, соцсети, приватность и подписки на уведомления. Каждый раздел
 	 * открывается шторкой, чтобы список настроек оставался обозримым.
 	 */
+	import { pushState, pushError, refreshPush } from '$lib/push';
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import {
@@ -37,7 +38,6 @@
 		standalone,
 		notificationPermission,
 		requestNotifications,
-		showLocalNotification,
 		installPrompt,
 		promptInstall,
 		isIosSafari
@@ -279,11 +279,9 @@
 		const result = await requestNotifications();
 		if (result === 'granted') {
 			showToast('Уведомления включены', 'success');
-			showLocalNotification({
-				title: 'Уведомления включены',
-				body: 'Сообщим, когда выйдет новая серия',
-				url: '/notifications'
-			});
+
+		} else if (result === 'error' || result === 'unavailable') {
+			showToast($pushError || 'Фоновая доставка пока недоступна', 'error');
 		} else if (result === 'denied') {
 			showToast('Разрешение отклонено — включите его в настройках устройства', 'error');
 		}
@@ -726,8 +724,10 @@
 				<div>
 					<span class="label">Системные уведомления</span>
 					<span class="hint">
-						{#if $notificationPermission === 'granted'}
-							Разрешены — новые события придут сразу, пока приложение запущено
+						{#if $pushState === 'on'}
+							Подключены — новые события придут, когда приложение закрыто
+						{:else if $pushError}
+							{$pushError}
 						{:else if $notificationPermission === 'denied'}
 							Запрещены в настройках устройства
 						{:else if !$standalone && isIosSafari()}
@@ -737,7 +737,9 @@
 						{/if}
 					</span>
 				</div>
-				{#if $notificationPermission === 'default'}
+				{#if $pushState === 'unavailable'}
+					<button class="mini" on:click={refreshPush}>Повторить</button>
+				{:else if ['off', 'error'].includes($pushState) && $notificationPermission !== 'denied'}
 					<button class="mini" on:click={enableSystemNotifications}>Включить</button>
 				{/if}
 			</div>

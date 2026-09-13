@@ -6,6 +6,7 @@
 	 * «Домой»», поэтому там показываем шаги. И только после установки Safari
 	 * разрешает спрашивать про уведомления, так что это второй, отдельный шаг.
 	 */
+	import { pushState, pushError } from '$lib/push';
 	import { onMount } from 'svelte';
 	import {
 		installPrompt,
@@ -56,6 +57,7 @@
 	$: canNotify =
 		$standalone &&
 		!notifyDismissed &&
+		$pushState === 'off' &&
 		$notificationPermission === 'default' &&
 		typeof Notification !== 'undefined';
 
@@ -84,6 +86,8 @@
 		if (result === 'granted') {
 			showToast('Уведомления включены', 'success');
 			hideNotify();
+		} else if (result === 'error' || result === 'unavailable') {
+			showToast($pushError || 'Фоновая доставка пока недоступна', 'error');
 		} else if (result === 'denied') {
 			showToast('Уведомления запрещены в настройках устройства', 'error');
 			hideNotify();
@@ -102,7 +106,7 @@
 		<span class="ic"><Icon name="notification" size={18} /></span>
 		<div class="text">
 			<strong>Сообщать о новых сериях?</strong>
-			<span>Придёт уведомление, когда выйдет серия из списка «Смотрю»</span>
+			<span>Новые серии, ответы и заявки в друзья — даже когда приложение закрыто</span>
 		</div>
 		<button class="go" on:click={enableNotifications}>Включить</button>
 		<button class="close" on:click={hideNotify} aria-label="Скрыть"><Icon name="close" size={16} /></button>
