@@ -9,7 +9,7 @@
 // CDN, мимо нас.
 
 const MANIFEST_TYPE = 'application/vnd.apple.mpegurl';
-const ALLOWED_HOSTS = /(^|\.)(solodcdn\.com|kodik\.info|aniqit\.com|anivod\.com|kodikplayer\.com)$/i;
+const ALLOWED_HOSTS = /(^|\.)(solodcdn\.com|kodik\.info|aniqit\.com|anivod\.com|kodikplayer\.com|libria\.fun|anilibria\.top|aniliberty\.top|rutube\.ru|rutubelist\.ru)$/i;
 
 /** Развернуть относительные ссылки плейлиста относительно его конечного адреса. */
 export function rewriteManifest(text, baseUrl) {

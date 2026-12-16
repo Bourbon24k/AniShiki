@@ -205,6 +205,11 @@ button {
 	font-family: inherit;
 }
 
+:focus-visible {
+	outline: 2px solid var(--primary-color);
+	outline-offset: 2px;
+}
+
 .unselectable {
 	-webkit-user-select: none;
 	user-select: none;
@@ -358,10 +363,11 @@ button {
 	gap: 18px;
 	align-content: center;
 	background: var(--background-color, #0a0a0a);
-	transition: opacity 0.28s ease;
+	transition: opacity 0.16s ease, visibility 0.16s ease;
 }
 #app-splash.hide {
 	opacity: 0;
+	visibility: hidden;
 	pointer-events: none;
 }
 #app-splash .mark-icon {
@@ -373,7 +379,7 @@ button {
 	font-size: 28px;
 	font-weight: 800;
 	letter-spacing: -0.5px;
-	color: #e8e6e2;
+	color: var(--text-color, #e8e6e2);
 }
 #app-splash .mark sup {
 	font-size: 12px;

@@ -7,11 +7,13 @@
 	/** @type {number | null} */
 	export let index = null;
 
+	let imgFailed = false;
 	$: status = getStatusInfo(anime?.status);
 	// Карточки «Продолжить просмотр» приходят со ссылкой в плеер, подписью серии и прогрессом.
 	$: link = anime?.href || `/release/${anime?.id}`;
 	$: progress = Number(anime?.progress) || 0;
 	$: poster = thumb(anime?.image || anime?.poster, { w: type === 'full-row' ? 256 : 320 });
+	$: if (poster) imgFailed = false;
 	$: epStr = returnEpisodeString(anime);
 	// Своя оценка приходит под разными именами в зависимости от ручки.
 	$: myVote = Number(anime?.your_vote ?? anime?.my_vote ?? 0) || 0;
@@ -20,8 +22,8 @@
 
 <a href={link} class="card {type}" style="--idx:{index}">
 	<div class="poster">
-		{#if poster}
-			<img src={poster} alt={anime.title_ru} loading="lazy" decoding="async" referrerpolicy="no-referrer" />
+		{#if poster && !imgFailed}
+			<img src={poster} alt={anime.title_ru} loading="lazy" decoding="async" referrerpolicy="no-referrer" on:error={() => (imgFailed = true)} />
 		{:else}
 			<div class="ph"><Icon name="discover" size={40} /></div>
 		{/if}
@@ -105,8 +107,13 @@
 		width: 100%;
 		aspect-ratio: 2 / 3;
 		overflow: hidden;
-		background: linear-gradient(135deg, #2a2540, #3a2030);
+		background: var(--skeleton-background-color);
 		border-radius: 16px;
+		box-shadow: 0 4px 16px rgba(0, 0, 0, 0.16);
+		transition: box-shadow 0.25s ease;
+	}
+	.card:hover .poster {
+		box-shadow: 0 12px 28px rgba(0, 0, 0, 0.32);
 	}
 	.poster img {
 		width: 100%;
@@ -241,6 +248,7 @@
 		font-weight: 600;
 		display: -webkit-box;
 		-webkit-line-clamp: 2;
+		line-clamp: 2;
 		-webkit-box-orient: vertical;
 		overflow: hidden;
 		line-height: 1.3;
@@ -268,6 +276,7 @@
 		color: #fff;
 		display: -webkit-box;
 		-webkit-line-clamp: 2;
+		line-clamp: 2;
 		-webkit-box-orient: vertical;
 		overflow: hidden;
 		text-shadow: 0 1px 6px rgba(0, 0, 0, 0.8);
@@ -315,6 +324,7 @@
 		line-height: 1.5;
 		display: -webkit-box;
 		-webkit-line-clamp: 3;
+		line-clamp: 3;
 		-webkit-box-orient: vertical;
 		overflow: hidden;
 	}

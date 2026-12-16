@@ -5,54 +5,12 @@
 // Поэтому ходим к Kodik через SOCKS5-прокси из переменной окружения
 // KODIK_PROXY (формат socks5://user:pass@host:port). Без неё — напрямую (dev).
 
-import tls from 'node:tls';
-import { SocksClient } from 'socks';
-import { Agent, fetch as undiciFetch } from 'undici';
+import { proxyFetch } from './proxy.mjs';
 
 const UA =
 	'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
-
-let dispatcher = null;
-if (process.env.KODIK_PROXY) {
-	try {
-		const pu = new URL(process.env.KODIK_PROXY);
-		/** @type {import('socks').SocksProxy} */
-		const proxy = {
-			host: pu.hostname,
-			port: Number(pu.port) || 1080,
-			type: pu.protocol.startsWith('socks4') ? 4 : 5,
-			userId: decodeURIComponent(pu.username || '') || undefined,
-			password: decodeURIComponent(pu.password || '') || undefined
-		};
-		dispatcher = new Agent({
-			connect: (opts, cb) => {
-				SocksClient.createConnection({
-					proxy,
-					command: 'connect',
-					destination: {
-						host: opts.hostname,
-						port: Number(opts.port) || (opts.protocol === 'https:' ? 443 : 80)
-					}
-				})
-					.then(({ socket }) => {
-						if (opts.protocol === 'https:') {
-							const t = tls.connect(
-								{ socket, servername: opts.servername || opts.hostname },
-								() => cb(null, t)
-							);
-							t.on('error', (e) => cb(e, null));
-						} else {
-							cb(null, socket);
-						}
-					})
-					.catch((e) => cb(e, null));
-			}
-		});
-	} catch (e) {
-		console.error('Некорректный KODIK_PROXY:', e?.message);
-	}
-}
-const proxyOpts = dispatcher ? { dispatcher } : {};
+// Защита от открытого SSRF: ходим только на домены Kodik.
+const KODIK_HOSTS = /(^|\.)(kodikplayer\.com|kodik\.info|kodik\.cc|kodik\.biz|kodikdb\.com|aniqit\.com|anivod\.com)$/i;
 
 /** Kodik кодирует ссылки сдвигом букв +18 в пределах регистра, затем base64. */
 function decodeLink(str) {
@@ -76,10 +34,12 @@ export async function extractKodik(embedUrl) {
 	if (url.startsWith('//')) url = 'https:' + url;
 	if (!/^https?:/i.test(url)) url = 'https://' + url;
 	const u = new URL(url);
+	if (u.protocol !== 'https:' || !KODIK_HOSTS.test(u.hostname)) {
+		throw new Error('unsupported kodik host');
+	}
 	const origin = u.origin;
 
-	const pageRes = await undiciFetch(url, {
-		...proxyOpts,
+	const pageRes = await proxyFetch(url, {
 		headers: { 'User-Agent': UA, Referer: 'https://anixart.app/' }
 	});
 	if (!pageRes.ok) throw new Error('embed ' + pageRes.status);
@@ -110,8 +70,7 @@ export async function extractKodik(embedUrl) {
 		id
 	});
 
-	const ftor = await undiciFetch(origin + '/ftor', {
-		...proxyOpts,
+	const ftor = await proxyFetch(origin + '/ftor', {
 		method: 'POST',
 		headers: {
 			'User-Agent': UA,

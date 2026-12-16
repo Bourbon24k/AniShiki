@@ -78,6 +78,8 @@
 	let settingsOpen = false;
 	let isFs = false;
 	let hideTimer;
+	let loadWatchdog;
+	let attachGen = 0;
 	let lastAttached = '';
 	let pendingSeek = 0;
 	// «Продолжить с секунды» — одноразовая цель на старте: { ep, sec } | null.
@@ -87,10 +89,12 @@
 	const INTRO_FALLBACK_SKIP = 90;
 	const INTRO_PROMPT_SECONDS = 12;
 	const externalPlayerHosts = new Set([
-		'aniliberty.top', 'www.aniliberty.top', 'anilibria.tv', 'www.anilibria.tv',
+		'aniliberty.top', 'www.aniliberty.top', 'anilibria.top', 'www.anilibria.top',
+		'anilibria.tv', 'www.anilibria.tv', 'anixart.libria.fun', 'libria.fun',
 		'rutube.ru', 'www.rutube.ru', 'vk.com', 'www.vk.com', 'vkvideo.ru', 'www.vkvideo.ru',
 		'ok.ru', 'www.ok.ru', 'video.sibnet.ru'
 	]);
+	const hlsProxyHosts = /(^|\.)(solodcdn\.com|kodik\.info|aniqit\.com|anivod\.com|kodikplayer\.com|libria\.fun|anilibria\.top|aniliberty\.top|rutube\.ru|rutubelist\.ru)$/i;
 
 	const progressKey = () => `progress:${releaseId}`;
 	function readLocalProgress() {
@@ -464,6 +468,7 @@
 			await selectDubber(dub, pref?.sourceId);
 		} catch (e) {
 			console.error('dubbers', e);
+			showToast('Не удалось загрузить список озвучек', 'error');
 		}
 	}
 
@@ -483,6 +488,7 @@
 			if (chosen) await selectSource(chosen, keepPos, keepTime);
 		} catch (e) {
 			console.error('sources', e);
+			showToast('Не удалось загрузить источники', 'error');
 		}
 	}
 
@@ -518,6 +524,7 @@
 			if (target) await selectEpisode(target);
 		} catch (e) {
 			console.error('episodes', e);
+			showToast('Не удалось загрузить серии', 'error');
 		}
 		loadingEpisodes = false;
 	}
@@ -649,8 +656,62 @@
 		videoUrl = qualities[q]; // реактивная привязка переподключит источник
 	}
 
+	function fallbackToIframe(reason = '') {
+		if (mode === 'iframe' || !selectedEpisode?.url) return;
+		let u = selectedEpisode.url;
+		if (u.startsWith('//')) u = `https:${u}`;
+		else if (u && !u.startsWith('http')) u = `https://${u}`;
+		if (isDirect(u)) return;
+		console.warn('playback failed → iframe', reason);
+		destroyHls();
+		buffering = false;
+		extractError = true;
+		mode = 'iframe';
+		lastAttached = '';
+		videoUrl = u;
+	}
+
+	function shouldProxyHls(url) {
+		try {
+			return hlsProxyHosts.test(new URL(url).hostname);
+		} catch {
+			return false;
+		}
+	}
+
+	function clearWatchdog() {
+		clearTimeout(loadWatchdog);
+		loadWatchdog = null;
+	}
+
+	function armWatchdog(gen, onTimeout) {
+		clearWatchdog();
+		loadWatchdog = setTimeout(() => {
+			if (gen !== attachGen || !videoEl || mode === 'iframe') return;
+			// Если за 12 секунд браузер не получил даже метаданные — не держим вечный спиннер.
+			if (videoEl.readyState === 0 && !videoEl.duration) onTimeout();
+		}, 12000);
+	}
+
+	function attachNativeHls(url, gen) {
+		if (!videoEl || gen !== attachGen) return;
+		destroyHls(false);
+		// Safari/iOS принимает плейлист только с типом application/vnd.apple.mpegurl,
+		// а CDN Kodik отдаёт его как text/plain — гоним разрешённые хосты через /api/hls.
+		videoEl.src = shouldProxyHls(url) ? `/api/hls?url=${encodeURIComponent(url)}` : url;
+		armWatchdog(gen, () => fallbackToIframe('native hls timeout'));
+		videoEl.play?.().catch(() => {
+			buffering = false;
+			paused = true;
+		});
+	}
+
 	async function attachDirect(url) {
 		if (!videoEl) return;
+		const gen = ++attachGen;
+		destroyHls(false);
+		clearWatchdog();
+		buffering = true;
 		videoEl.playbackRate = rate;
 		// позиция: смена качества/озвучки или одноразовый resume (pendingSeek уже выставлен)
 		const seekTarget = pendingSeek;
@@ -659,10 +720,10 @@
 			const t = seekTarget;
 			const onmeta = () => {
 				try {
-					videoEl.currentTime = t;
+					if (videoEl) videoEl.currentTime = t;
 				} catch {}
-				videoEl.play?.().catch(() => {});
-				videoEl.removeEventListener('loadedmetadata', onmeta);
+				videoEl?.play?.().catch(() => {});
+				videoEl?.removeEventListener('loadedmetadata', onmeta);
 			};
 			videoEl.addEventListener('loadedmetadata', onmeta);
 		}
@@ -670,34 +731,71 @@
 		// источника и заставлял load() искать несуществующий ресурс.
 		videoEl.autoplay = true;
 
-		if (/\.m3u8/i.test(url)) {
-			if (videoEl.canPlayType('application/vnd.apple.mpegurl')) {
-				// Safari принимает плейлист только с типом application/vnd.apple.mpegurl,
-				// а CDN отдаёт его как text/plain — отсюда вечная загрузка на iPhone.
-				// Гоним манифест (не видео) через свой эндпоинт с правильным типом.
-				videoEl.src = `/api/hls?url=${encodeURIComponent(url)}`;
-				videoEl.play?.().catch(() => {});
+		const isHls = /\.m3u8(\?|$|#)|\/hls\//i.test(url);
+		if (isHls) {
+			const canNative = Boolean(videoEl.canPlayType('application/vnd.apple.mpegurl'));
+			// Сначала пробуем hls.js (MSE): Android Chrome, Яндекс, Samsung Internet и
+			// WebKit отвечают 'maybe' на canPlayType, но нативный HLS у них часто висит
+			// на 0:00. На iPhone (где MSE нет) Hls.isSupported() === false → сразу идём в native.
+			const { default: Hls } = await import('hls.js');
+			if (gen !== attachGen || !videoEl) return;
+			if (Hls.isSupported()) {
+				let mediaRecovered = false;
+				let netRecovered = false;
+				const instance = new Hls({ backBufferLength: 60 });
+				hls = instance;
+				instance.loadSource(url);
+				instance.attachMedia(videoEl);
+				armWatchdog(gen, () => {
+					if (canNative) attachNativeHls(url, gen);
+					else fallbackToIframe('hls timeout');
+				});
+				// До разбора манифеста играть нечего: play() здесь отклонялся
+				// впустую, и воспроизведение не начиналось вообще.
+				instance.on(Hls.Events.MANIFEST_PARSED, () => {
+					if (gen !== attachGen || !videoEl) return;
+					clearWatchdog();
+					videoEl.play?.().catch(() => {
+						// Автозапуск запрещён политикой браузера — показываем кнопку Play.
+						buffering = false;
+						paused = true;
+					});
+				});
+				instance.on(Hls.Events.ERROR, (_, data) => {
+					if (gen !== attachGen || !data?.fatal) return;
+					if (!mediaRecovered && data.type === Hls.ErrorTypes.MEDIA_ERROR) {
+						mediaRecovered = true;
+						instance.recoverMediaError();
+						return;
+					}
+					if (!netRecovered && data.type === Hls.ErrorTypes.NETWORK_ERROR) {
+						netRecovered = true;
+						instance.startLoad();
+						return;
+					}
+					clearWatchdog();
+					// Например, RuTube без CORS в Safari: hls.js не пройдёт, а нативный HLS сыграет.
+					if (canNative) attachNativeHls(url, gen);
+					else fallbackToIframe(data.details || data.type);
+				});
+			} else if (canNative) {
+				attachNativeHls(url, gen);
 			} else {
-				const { default: Hls } = await import('hls.js');
-				if (Hls.isSupported()) {
-					hls = new Hls();
-					hls.loadSource(url);
-					hls.attachMedia(videoEl);
-					// До разбора манифеста играть нечего: play() здесь отклонялся
-					// впустую, и воспроизведение не начиналось вообще.
-					hls.on(Hls.Events.MANIFEST_PARSED, () => videoEl.play?.().catch(() => {}));
-				} else {
-					videoEl.src = url;
-					videoEl.play?.().catch(() => {});
-				}
+				fallbackToIframe('hls unsupported');
 			}
 		} else {
 			videoEl.src = url;
-			videoEl.play?.().catch(() => {});
+			armWatchdog(gen, () => fallbackToIframe('direct video timeout'));
+			videoEl.play?.().catch(() => {
+				buffering = false;
+				paused = true;
+			});
 		}
 	}
 
-	function destroyHls() {
+	function destroyHls(bumpGen = true) {
+		if (bumpGen) attachGen++;
+		clearWatchdog();
 		if (hls) {
 			hls.destroy();
 			hls = null;
@@ -750,23 +848,28 @@
 	}
 	/** Текущий полноэкранный элемент с учётом вебкитовских префиксов. */
 	function fsElement() {
-		return document.fullscreenElement || document.webkitFullscreenElement || null;
+		const doc = /** @type {any} */ (document);
+		return document.fullscreenElement || doc.webkitFullscreenElement || null;
 	}
 	function fsActive() {
-		return !!fsElement() || !!videoEl?.webkitDisplayingFullscreen;
+		const vid = /** @type {any} */ (videoEl);
+		return !!fsElement() || !!vid?.webkitDisplayingFullscreen;
 	}
 
 	async function toggleFs() {
+		const doc = /** @type {any} */ (document);
+		const stage = /** @type {any} */ (stageEl);
+		const vid = /** @type {any} */ (videoEl);
 		if (fsActive()) {
 			try {
 				if (document.exitFullscreen) await document.exitFullscreen();
-				else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
-				else if (videoEl?.webkitExitFullscreen) videoEl.webkitExitFullscreen();
+				else if (doc.webkitExitFullscreen) doc.webkitExitFullscreen();
+				else if (vid?.webkitExitFullscreen) vid.webkitExitFullscreen();
 			} catch (e) {
 				console.warn('exit fullscreen', e);
 			}
 			try {
-				screen.orientation?.unlock?.();
+				/** @type {any} */ (screen.orientation)?.unlock?.();
 			} catch {}
 			return;
 		}
@@ -775,15 +878,15 @@
 		// ничего не делала — отсюда «на мобиле не работает полный экран».
 		try {
 			if (stageEl?.requestFullscreen) await stageEl.requestFullscreen();
-			else if (stageEl?.webkitRequestFullscreen) stageEl.webkitRequestFullscreen();
-			else if (videoEl?.webkitEnterFullscreen) videoEl.webkitEnterFullscreen();
+			else if (stage?.webkitRequestFullscreen) stage.webkitRequestFullscreen();
+			else if (vid?.webkitEnterFullscreen) vid.webkitEnterFullscreen();
 			else {
 				showToast('Полноэкранный режим не поддерживается браузером', 'error');
 				return;
 			}
 		} catch (e) {
 			// Android WebView иногда отклоняет запрос на контейнер — пробуем видео.
-			if (videoEl?.webkitEnterFullscreen) videoEl.webkitEnterFullscreen();
+			if (vid?.webkitEnterFullscreen) vid.webkitEnterFullscreen();
 			else {
 				console.warn('fullscreen', e);
 				showToast('Не удалось открыть полный экран', 'error');
@@ -792,11 +895,21 @@
 		}
 		// На телефоне альбомная ориентация даёт нормальный размер картинки.
 		try {
-			await screen.orientation?.lock?.('landscape');
+			await /** @type {any} */ (screen.orientation)?.lock?.('landscape');
 		} catch {}
 	}
 	function onFsChange() {
 		isFs = fsActive();
+	}
+	function webkitFs(node) {
+		node.addEventListener('webkitbeginfullscreen', onFsChange);
+		node.addEventListener('webkitendfullscreen', onFsChange);
+		return {
+			destroy() {
+				node.removeEventListener('webkitbeginfullscreen', onFsChange);
+				node.removeEventListener('webkitendfullscreen', onFsChange);
+			}
+		};
 	}
 
 	async function maybeAutoJoin() {
@@ -864,7 +977,13 @@
 			{#if loading}
 				<Spinner center label="Загрузка плеера…" />
 			{:else if error}
-				<div class="ph"><h2>{error}</h2><a href={`/release/${releaseId}`}>К релизу</a></div>
+				<div class="ph">
+					<h2>{error}</h2>
+					<div class="ph-actions">
+						<button class="ph-retry" on:click={loadRelease}>Повторить</button>
+						<a href={`/release/${releaseId}`}>К релизу</a>
+					</div>
+				</div>
 			{:else if videoUrl}
 				{#if mode === 'iframe'}
 					<iframe
@@ -889,11 +1008,12 @@
 							bind:volume
 							bind:muted
 							bind:buffered
-							on:webkitbeginfullscreen={onFsChange}
-							on:webkitendfullscreen={onFsChange}
+							use:webkitFs
+							on:error={() => fallbackToIframe('video error')}
+							on:loadedmetadata={() => { clearWatchdog(); buffering = false; }}
 							on:waiting={() => (buffering = true)}
-							on:playing={() => (buffering = false)}
-							on:canplay={() => (buffering = false)}
+							on:playing={() => { clearWatchdog(); buffering = false; }}
+							on:canplay={() => { clearWatchdog(); buffering = false; }}
 							on:play={() => emitSync('play')}
 							on:pause={() => {
 								emitSync('pause');
@@ -1050,7 +1170,17 @@
 			{:else if loadingVideo}
 				<Spinner center label="Загрузка видео…" />
 			{:else}
-				<div class="ph"><h2>Нет доступного видео</h2><p>Выберите озвучку и источник</p></div>
+				<div class="ph">
+					<h2>Нет доступного видео</h2>
+					<p>Выберите озвучку и источник</p>
+					{#if !dubbers.length}
+						<button class="ph-retry" on:click={loadDubbers}>Повторить загрузку</button>
+					{:else if selectedDubber && !sources.length}
+						<button class="ph-retry" on:click={() => selectDubber(selectedDubber)}>Повторить загрузку</button>
+					{:else if selectedSource && !episodes.length}
+						<button class="ph-retry" on:click={() => selectSource(selectedSource)}>Повторить загрузку</button>
+					{/if}
+				</div>
 			{/if}
 		</div>
 
@@ -1244,6 +1374,7 @@
 		display: flex;
 		flex-direction: column;
 		background: #000;
+		overflow: hidden;
 	}
 	.stage.idle {
 		cursor: none;
@@ -1274,6 +1405,23 @@
 	}
 	.ph a {
 		color: var(--primary-color);
+	}
+	.ph-actions {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		gap: 14px;
+		margin-top: 6px;
+	}
+	.ph-retry {
+		padding: 9px 18px;
+		border: none;
+		border-radius: 10px;
+		background: var(--primary-color);
+		color: #fff;
+		font-weight: 700;
+		font-size: 13px;
+		cursor: pointer;
 	}
 
 	/* буферизация / большая кнопка */

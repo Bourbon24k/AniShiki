@@ -15,17 +15,24 @@ async function syncSiteEpisodes(db, userId) {
 	if (error) throw error;
 	const releases = await Promise.all(watching.map(async ({ release_id }) => {
 		try {
-			const response = await fetch(`https://api.anixart.app/release/${release_id}`, { signal: AbortSignal.timeout(8000) });
+			const response = await fetch(`https://api.anixart.app/release/${release_id}`, {
+				headers: { 'User-Agent': 'AnixartApp/9.0' },
+				signal: AbortSignal.timeout(8000)
+			});
 			if (!response.ok) return null;
 			return (await response.json()).release;
 		} catch { return null; }
 	}));
 	for (const release of releases) {
-		const stamp = Number(release?.episode_last_update?.last_episode_update_date) || 0;
+		const update = release?.episode_last_update || {};
+		const stamp = Number(update.last_episode_update_date) || 0;
 		if (!release?.id || !stamp) continue;
 		const known = Number(marks[release.id]) || 0;
 		if (known && stamp > known) {
-			const { error: insertError } = await db.from('notifications').insert({ user_id: userId, actor_id: userId, type: 'episode', title: `Новая серия: ${release.title_ru || release.title}`, body: 'Серия доступна к просмотру.', release_id: release.id, image: release.image, url: `/release/${release.id}`, event_key: `episode:${release.id}:${stamp}` });
+			const epBody = update.last_episode_update_name
+				? `Вышла ${update.last_episode_update_name}`
+				: 'Серия доступна к просмотру.';
+			const { error: insertError } = await db.from('notifications').insert({ user_id: userId, actor_id: userId, type: 'episode', title: `Новая серия: ${release.title_ru || release.title}`, body: epBody, release_id: release.id, image: release.image, url: `/release/${release.id}`, event_key: `episode:${release.id}:${stamp}` });
 			if (insertError && insertError.code !== '23505') continue;
 		}
 		marks[release.id] = stamp;

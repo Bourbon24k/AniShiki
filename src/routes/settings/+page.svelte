@@ -617,7 +617,8 @@
 					<input type="file" accept="image/*" bind:this={siteAvatarInput} on:change={onSiteAvatarPicked} hidden />
 					<button class="logout" on:click={siteLogout}>Выйти из аккаунта AniShiki</button>
 				{:else}
-					<a class="login-cta" href="/register">Создать аккаунт AniShiki</a>
+					<a class="login-cta secondary" href="/register">Создать аккаунт AniShiki</a>
+					<p class="hint center">Списки, коллекции, друзья и совместный просмотр без аккаунта Anixart.</p>
 				{/if}
 			</section>
 		{/if}
@@ -1070,15 +1071,20 @@
 		align-items: center;
 		gap: 12px;
 		width: 100%;
-		padding: 13px 2px;
+		padding: 13px 6px;
 		border: none;
 		border-bottom: 1px solid var(--glass-border);
+		border-radius: 10px;
 		background: transparent;
 		color: var(--text-color);
 		font-size: 14.5px;
 		font-weight: 500;
 		text-align: left;
 		cursor: pointer;
+		transition: background 0.15s ease;
+	}
+	.row:hover {
+		background: color-mix(in srgb, var(--text-color) 5%, transparent);
 	}
 	.row:last-child {
 		border-bottom: none;
@@ -1103,12 +1109,17 @@
 		width: 100%;
 		margin-top: 16px;
 		padding: 12px;
-		border: 1px solid var(--danger-color);
+		border: 1px solid color-mix(in srgb, var(--danger-color) 65%, transparent);
 		background: transparent;
 		color: var(--danger-color);
 		border-radius: 12px;
 		font-weight: 600;
 		cursor: pointer;
+		transition: background 0.15s ease, border-color 0.15s ease;
+	}
+	.logout:hover {
+		background: color-mix(in srgb, var(--danger-color) 10%, transparent);
+		border-color: var(--danger-color);
 	}
 	.login-cta {
 		display: block;
@@ -1118,6 +1129,23 @@
 		color: #fff;
 		border-radius: 12px;
 		font-weight: 700;
+		transition: filter 0.15s ease, transform 0.12s ease, border-color 0.15s ease, background 0.15s ease;
+	}
+	.login-cta:hover {
+		filter: brightness(1.07);
+	}
+	.login-cta:active {
+		transform: scale(0.99);
+	}
+	.login-cta.secondary {
+		background: var(--background-color);
+		color: var(--text-color);
+		border: 1px solid var(--glass-border);
+	}
+	.login-cta.secondary:hover {
+		filter: none;
+		border-color: color-mix(in srgb, var(--primary-color) 60%, var(--glass-border));
+		background: color-mix(in srgb, var(--primary-color) 8%, var(--background-color));
 	}
 
 	.field {
@@ -1173,6 +1201,11 @@
 		cursor: pointer;
 		font-size: 13px;
 		font-weight: 500;
+		transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+	}
+	.chip:hover:not(.active) {
+		border-color: color-mix(in srgb, var(--text-color) 22%, var(--glass-border));
+		background: var(--elevated-color);
 	}
 	.chip.small {
 		padding: 8px 13px;
@@ -1193,6 +1226,11 @@
 		font-size: 13px;
 		font-weight: 600;
 		cursor: pointer;
+		transition: border-color 0.15s ease, background 0.15s ease;
+	}
+	.mini:hover {
+		border-color: var(--primary-color);
+		background: color-mix(in srgb, var(--primary-color) 10%, var(--background-color));
 	}
 	.toggle {
 		width: 52px;

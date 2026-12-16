@@ -2,15 +2,17 @@
 	import Icon from './Icon.svelte';
 	import { thumb } from '$lib/utils';
 	export let collection;
+	let imgFailed = false;
 	$: cover = thumb(collection?.image || collection?.releases?.[0]?.image, { w: 400 });
+	$: if (cover) imgFailed = false;
 	// Коллекции аккаунта сайта живут на своём маршруте: id у них uuid, а не число.
 	$: href = collection?.site ? `/c/${collection.id}` : `/collection/${collection.id}`;
 </script>
 
 <a class="ccard" {href}>
 	<div class="cover">
-		{#if cover}
-			<img src={cover} alt="" referrerpolicy="no-referrer" loading="lazy" decoding="async" />
+		{#if cover && !imgFailed}
+			<img src={cover} alt="" referrerpolicy="no-referrer" loading="lazy" decoding="async" on:error={() => (imgFailed = true)} />
 		{:else}
 			<div class="ph"><Icon name="collection" size={32} /></div>
 		{/if}
@@ -23,7 +25,7 @@
 					{#if !collection.is_public}<span>Скрытая</span>{/if}
 				{:else}
 					<span><Icon name="bookmark" size={13} /> {collection.favorites_count ?? 0}</span>
-					<span>💬 {collection.comment_count ?? 0}</span>
+					<span><Icon name="comment" size={13} /> {collection.comment_count ?? 0}</span>
 				{/if}
 			</div>
 		</div>
@@ -43,7 +45,7 @@
 	.cover {
 		position: relative;
 		aspect-ratio: 16/10;
-		background: linear-gradient(135deg, #2a2540, #3a2030);
+		background: var(--skeleton-background-color);
 	}
 	.cover img {
 		width: 100%;
@@ -74,6 +76,7 @@
 		color: #fff;
 		display: -webkit-box;
 		-webkit-line-clamp: 2;
+		line-clamp: 2;
 		-webkit-box-orient: vertical;
 		overflow: hidden;
 		text-shadow: 0 1px 6px rgba(0, 0, 0, 0.8);

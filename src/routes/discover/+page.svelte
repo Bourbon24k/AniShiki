@@ -61,14 +61,20 @@
 		randomLoading = true;
 		try {
 			const api = getApi();
-			const results = await Promise.all(
-				Array.from({ length: 12 }, () =>
-					api.release
-						.getRandomRelease(true)
-						.then((d) => d?.release)
-						.catch(() => null)
-				)
-			);
+			// Грузим пачками по 4: 12 одновременных запросов на старте экрана
+			// сбивали соединения с api.anixart.app и роняли соседние ряды.
+			const results = [];
+			for (let batch = 0; batch < 3; batch++) {
+				const chunk = await Promise.all(
+					Array.from({ length: 4 }, () =>
+						api.release
+							.getRandomRelease(true)
+							.then((d) => d?.release)
+							.catch(() => null)
+					)
+				);
+				results.push(...chunk);
+			}
 			const seen = new Set();
 			randomList = results.filter((r) => r && r.id && !seen.has(r.id) && seen.add(r.id));
 		} catch (e) {

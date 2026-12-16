@@ -362,7 +362,7 @@
 			</button>
 		</div>
 
-		{#if suggestOpen}
+		{#if suggestOpen && (suggestions.recent.length || suggestions.genres.length)}
 			<button class="suggest-scrim" on:click={() => (suggestOpen = false)} aria-label="Скрыть подсказки"></button>
 			<div class="suggest glass">
 				{#if suggestions.recent.length}
@@ -385,9 +385,6 @@
 							</button>
 						{/each}
 					</div>
-				{/if}
-				{#if !suggestions.recent.length && !suggestions.genres.length}
-					<p class="sug-empty">Нажмите Enter, чтобы искать «{query}»</p>
 				{/if}
 			</div>
 		{/if}

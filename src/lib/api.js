@@ -13,11 +13,46 @@ function getBaseUrl(endpoint) {
 	return `https://${cleaned}`;
 }
 
+function isSafeToRetry(req) {
+	const method = String(req?.method || 'GET').toUpperCase();
+	if (method === 'GET') return true;
+	const path = String(req?.path || '');
+	return method === 'POST' && (path.startsWith('/filter/') || path.startsWith('/search/'));
+}
+
+function isTransientError(err) {
+	if (!err) return false;
+	const name = String(err.name || '');
+	const msg = String(err.message || '');
+	if (name === 'TypeError' || name === 'AbortError') return true;
+	if (/failed to fetch|network|load failed|fetch|timeout|econnreset/i.test(msg)) return true;
+	const status = Number(err.status || err.statusCode || 0);
+	return status >= 500 && status < 600;
+}
+
 function createClient(token, endpoint) {
-	return new Anixart({
+	const anix = new Anixart({
 		token: token?.token || token || null,
 		baseUrl: getBaseUrl(endpoint)
 	});
+	// api.anixart.app периодически сбрасывает соединения под нагрузкой (status: 0).
+	// Повторяем только безопасные чтения/фильтры/поиск, чтобы не дублировать записи.
+	const rawCall = anix.call.bind(anix);
+	anix.call = async (req, ...rest) => {
+		const attempts = isSafeToRetry(req) ? 3 : 1;
+		let lastErr;
+		for (let i = 0; i < attempts; i++) {
+			try {
+				return await rawCall(req, ...rest);
+			} catch (err) {
+				lastErr = err;
+				if (i === attempts - 1 || !isTransientError(err)) throw err;
+				await new Promise((r) => setTimeout(r, 300 * (i + 1) + Math.random() * 200));
+			}
+		}
+		throw lastErr;
+	};
+	return anix;
 }
 
 /**

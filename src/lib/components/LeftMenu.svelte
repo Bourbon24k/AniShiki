@@ -34,7 +34,7 @@
 		{ path: '/friends', icon: 'friends', label: 'Друзья', auth: true, site: true }
 	];
 	const bottomItems = [
-		{ path: '/notifications', icon: 'notification', label: 'Уведомления', auth: true, badge: true },
+		{ path: '/notifications', icon: 'notification', label: 'Уведомления', auth: true, site: true, badge: true },
 		{ path: '/settings', icon: 'settings', label: 'Настройки' }
 	];
 
@@ -67,7 +67,7 @@
 			{#each bottomItems as item}
 				<!-- Профиль всегда стоит непосредственно перед настройками. -->
 				{#if item.path === '/settings'}
-					<a href={accountHref} class="row item account" title={accountName}>
+					<a href={accountHref} class="row item account" class:active={isActive(accountHref)} title={accountName}>
 						<span class="ico">
 							<span class="avatar">
 								{#if accountAvatar}
@@ -80,7 +80,7 @@
 						<span class="label">{accountName}</span>
 					</a>
 				{/if}
-				{#if !item.auth || utoken}
+				{#if ok(item)}
 					<a href={item.path} class="row item" class:active={isActive(item.path)} title={item.label}>
 						<span class="ico">
 							<Icon name={item.icon} size={22} />

@@ -210,11 +210,13 @@
 		const disposeShell = initShell();
 		const disposePwa = initPwa((url) => goto(url));
 
-		// Заставка держалась, пока грузилось приложение — теперь можно снять.
+		// Заставка держалась, пока грузилось приложение — теперь снимаем без «призрака».
 		const splash = document.getElementById('app-splash');
 		if (splash) {
+			const remove = () => splash.remove();
+			splash.addEventListener('transitionend', remove, { once: true });
 			splash.classList.add('hide');
-			setTimeout(() => splash.remove(), 320);
+			setTimeout(remove, 200);
 		}
 
 		const anixartPoll = window.setInterval(() => pollAnixartNotifications(), 90_000);

@@ -102,6 +102,10 @@ export async function createCollection({ title, description = '', isPublic = tru
 	return toCard(data, 0);
 }
 
+/**
+ * @param {string} id
+ * @param {{ title?: string, description?: string, isPublic?: boolean, cover?: string }} fields
+ */
 export async function updateCollection(id, { title, description, isPublic, cover }) {
 	if (!supabase || !uid()) throw new Error('Нет аккаунта');
 	/** @type {Record<string, any>} */

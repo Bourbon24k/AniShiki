@@ -26,16 +26,18 @@
 {#if featured}
 	<section class="hero">
 		{#each items as it, i}
-			<img
-				class="bg"
-				class:show={i === active}
-				src={thumb(it.image || it.poster, { w: 1280 })}
-				alt=""
-				referrerpolicy="no-referrer"
-				decoding="async"
-				loading={i === 0 ? 'eager' : 'lazy'}
-				fetchpriority={i === 0 ? 'high' : 'auto'}
-			/>
+			{#if it.image || it.poster}
+				<img
+					class="bg"
+					class:show={i === active}
+					src={thumb(it.image || it.poster, { w: 1280 })}
+					alt=""
+					referrerpolicy="no-referrer"
+					decoding="async"
+					loading={i === 0 ? 'eager' : 'lazy'}
+					fetchpriority={i === 0 ? 'high' : 'auto'}
+				/>
+			{/if}
 		{/each}
 		<div class="grad"></div>
 		<!-- Настоящее размытие по периметру: слой ничего не рисует сам, он
@@ -202,6 +204,7 @@
 		color: var(--secondary-text-color);
 		display: -webkit-box;
 		-webkit-line-clamp: 3;
+		line-clamp: 3;
 		-webkit-box-orient: vertical;
 		overflow: hidden;
 		max-width: 560px;

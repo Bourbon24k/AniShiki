@@ -258,7 +258,10 @@
 {:else if error}
 	<div class="error">
 		<h2>{error}</h2>
-		<a href="/">На главную</a>
+		<div class="error-actions">
+			<button class="retry-btn" on:click={() => load(releaseId)}>Повторить</button>
+			<a href="/">На главную</a>
+		</div>
 	</div>
 {:else if release}
 	<div class="release">
@@ -274,7 +277,9 @@
 
 			<div class="head">
 				<div class="poster">
-					<img src={thumb(release.image, { w: 400 })} alt={release.title_ru} referrerpolicy="no-referrer" decoding="async" fetchpriority="high" />
+					{#if release.image}
+						<img src={thumb(release.image, { w: 400 })} alt={release.title_ru} referrerpolicy="no-referrer" decoding="async" fetchpriority="high" />
+					{/if}
 					{#if release.status}<span class="status" style="--c:{status.color}">{status.text}</span>{/if}
 				</div>
 
@@ -388,7 +393,7 @@
 					<div class="video-row no-scrollbar">
 						{#each videoBanners as b}
 							<button class="video-thumb" on:click={() => openVideoCategory(b)}>
-								<img src={b.image} alt={b.name} referrerpolicy="no-referrer" loading="lazy" />
+								<img src={b.image} alt={b.name} referrerpolicy="no-referrer" loading="lazy" on:error={(e) => { /** @type {HTMLImageElement} */ (e.currentTarget).hidden = true; }} />
 								<span class="play-ic"><Icon name="play" size={26} /></span>
 								<span class="vt-name">{b.name}</span>
 							</button>
@@ -1049,7 +1054,27 @@
 	.error a {
 		color: var(--primary-color);
 	}
+	.error-actions {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		gap: 14px;
+		margin-top: 14px;
+	}
+	.retry-btn {
+		padding: 10px 20px;
+		border: none;
+		border-radius: 12px;
+		background: var(--primary-color);
+		color: #fff;
+		font-weight: 700;
+		font-size: 14px;
+		cursor: pointer;
+	}
 	@media (max-width: 768px) {
+		.back-btn {
+			display: none;
+		}
 		.container {
 			padding: 12px 14px 40px;
 		}

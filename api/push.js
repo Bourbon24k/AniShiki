@@ -15,7 +15,8 @@ export default async function handler(req, res) {
 	try { account = await authenticate(req, db); }
 	catch { return res.status(401).json({ error: 'Не удалось проверить аккаунт. Войдите заново.' }); }
 	try {
-		const subscription = validateSubscription(req.body?.subscription);
+		const body = typeof req.body === 'string' ? JSON.parse(req.body) : req.body;
+		const subscription = validateSubscription(body?.subscription);
 		const id = hash(subscription.endpoint);
 		if (req.method === 'DELETE') {
 			const { error } = await db.from('web_push_subscriptions').delete().eq('id', id).eq('owner', account.owner);
@@ -24,7 +25,7 @@ export default async function handler(req, res) {
 		}
 		const { data: existing, error: readError } = await db.from('web_push_subscriptions').select('owner, subscription, seen').eq('id', id).maybeSingle();
 		if (readError) throw readError;
-		if (existing && (existing.owner !== account.owner || existing.subscription.keys.auth !== subscription.keys.auth)) return res.status(409).json({ error: 'Пересоздайте подписку для этого аккаунта' });
+		if (existing && (existing.owner !== account.owner || existing.subscription?.keys?.auth !== subscription.keys.auth)) return res.status(409).json({ error: 'Пересоздайте подписку для этого аккаунта' });
 		const events = account.events || await siteEvents(db, account.userId);
 		const record = {
 			id, owner: account.owner, kind: account.kind, user_id: account.userId || null,
@@ -36,7 +37,7 @@ export default async function handler(req, res) {
 			? await db.from('web_push_subscriptions').update(record).eq('id', id).eq('owner', account.owner)
 			: await db.from('web_push_subscriptions').insert({ ...record, seen: events.map(notificationKey) });
 		if (error) throw error;
-		if (req.body.test === true) {
+		if (body?.test === true) {
 			await sendPush(subscription, { title: 'Уведомления подключены', body: 'Это проверка серверной доставки AniShiki.', url: '/notifications', tag: 'push-test' });
 		}
 		return res.json({ ok: true });
