@@ -33,7 +33,12 @@
 		gap: 6px;
 		color: var(--secondary-text-color);
 		font-size: 14px;
+		font-weight: 600;
 		margin-bottom: 12px;
+		transition: color 0.15s ease;
+	}
+	.back:hover {
+		color: var(--primary-color);
 	}
 	h1 {
 		font-size: 28px;
@@ -71,6 +76,9 @@
 		border-color: transparent;
 	}
 	@media (max-width: 768px) {
+		.back {
+			display: none;
+		}
 		.page {
 			padding: 14px 12px 0;
 		}

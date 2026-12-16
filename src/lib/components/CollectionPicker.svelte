@@ -71,6 +71,8 @@
 	}
 </script>
 
+<svelte:window on:keydown={(e) => open && e.key === 'Escape' && (open = false)} />
+
 <div class="wrap">
 	<button class="icon-btn" on:click={toggle} aria-label="В коллекцию" title="Добавить в коллекцию">
 		<Icon name="collection" size={20} />
@@ -104,7 +106,12 @@
 
 			{#if creating}
 				<div class="create">
-					<input bind:value={title} maxlength="100" placeholder="Название коллекции" />
+					<input
+						bind:value={title}
+						maxlength="100"
+						placeholder="Название коллекции"
+						on:keydown={(e) => e.key === 'Enter' && createAndPut()}
+					/>
 					<button class="primary" on:click={createAndPut} disabled={busy}>Создать</button>
 				</div>
 			{:else}
@@ -119,15 +126,20 @@
 		position: relative;
 	}
 	.icon-btn {
-		width: 46px;
-		height: 46px;
+		width: 48px;
+		height: 48px;
 		display: grid;
 		place-items: center;
 		border: 1px solid var(--glass-border);
-		border-radius: 12px;
-		background: transparent;
+		border-radius: 14px;
+		background: var(--elevated-color);
 		color: var(--text-color);
 		cursor: pointer;
+		transition: transform 0.15s ease, border-color 0.16s ease;
+	}
+	.icon-btn:hover {
+		transform: translateY(-2px);
+		border-color: var(--control-border);
 	}
 	.backdrop {
 		position: fixed;
@@ -143,8 +155,10 @@
 		padding: 12px;
 		border-radius: 14px;
 		border: 1px solid var(--glass-border);
-		background: var(--alt-background-color);
-		box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
+		background: var(--surface-popover);
+		backdrop-filter: blur(18px);
+		-webkit-backdrop-filter: blur(18px);
+		box-shadow: var(--shadow-pop);
 	}
 	.pop-head {
 		display: flex;

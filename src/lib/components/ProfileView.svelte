@@ -72,6 +72,10 @@
 		return date.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', weekday: 'short' });
 	}
 
+	$: lastSeen = timeAgo(p?.lastActivitySec);
+	$: activityText = p?.isOnline ? 'в сети' : lastSeen ? `был(а) ${lastSeen}` : '';
+	$: regParts = [p?.registeredYear ? `на сайте с ${p.registeredYear}` : '', activityText].filter(Boolean);
+
 	/** Повтор одного релиза в оценках ломал ключи и отрисовку всей страницы. */
 	$: uniqueVotes = (() => {
 		const seen = new Set();
@@ -121,10 +125,9 @@
 					{/if}
 				</h1>
 				{#if p.status}<p class="status" data-selectable>{p.status}</p>{/if}
-				<p class="reg">
-					{#if p.registeredYear}на сайте с {p.registeredYear} · {/if}
-					{p.isOnline ? 'в сети' : `был(а) ${timeAgo(p.lastActivitySec)}`}
-				</p>
+				{#if regParts.length}
+					<p class="reg">{regParts.join(' · ')}</p>
+				{/if}
 			</div>
 			<div class="head-actions"><slot name="actions" /></div>
 		</header>
@@ -235,7 +238,7 @@
 								<span class="vtitle">{v.title}</span>
 								<span class="stars" aria-label={`Оценка ${v.stars} из 5`}>
 									{#each [1, 2, 3, 4, 5] as star}
-										<Icon name="star" size={14} fill={star <= v.stars ? '#ffc107' : 'var(--gray-btn)'} />
+										<Icon name="star" size={14} fill={star <= v.stars ? 'var(--star-color)' : 'var(--gray-btn)'} />
 									{/each}
 								</span>
 								<span class="vdate">
@@ -418,14 +421,21 @@
 		font-weight: 600;
 		font-size: 14px;
 		cursor: pointer;
-		border: 1px solid var(--glass-border);
+		border: 1px solid var(--control-border);
 		background: var(--alt-background-color);
 		color: var(--text-color);
+		transition: border-color 0.16s ease, background 0.16s ease, filter 0.16s ease;
+	}
+	.head-actions :global(.btn:hover:not(:disabled)) {
+		border-color: var(--primary-color);
 	}
 	.head-actions :global(.btn.primary) {
 		background: var(--primary-color);
 		border-color: transparent;
 		color: #fff;
+	}
+	.head-actions :global(.btn.primary:hover:not(:disabled)) {
+		filter: brightness(1.07);
 	}
 	.head-actions :global(.btn:disabled) {
 		opacity: 0.6;
@@ -626,7 +636,14 @@
 	.vote {
 		display: flex;
 		gap: 12px;
+		padding: 6px;
+		margin: -6px;
+		border-radius: 12px;
 		color: var(--text-color);
+		transition: background 0.15s ease;
+	}
+	.vote:hover {
+		background: var(--control-surface);
 	}
 	.vposter {
 		width: 54px;

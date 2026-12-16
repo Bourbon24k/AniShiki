@@ -5,25 +5,28 @@
 	import { browser } from '$app/environment';
 	import { getApi } from '$lib/api';
 	import { userToken } from '$lib/stores';
-	import { siteSession } from '$lib/stores/auth';
+	import { authReady, siteSession } from '$lib/stores/auth';
 	import { listFavorites, listByStatus } from '$lib/sitedata';
 	import GridList from '$lib/components/GridList.svelte';
+	import Spinner from '$lib/components/Spinner.svelte';
 
 	$: siteOnly = !$userToken && !!$siteSession;
-	let siteLoaded = false;
-	$: if (siteOnly && !siteLoaded) {
-		siteLoaded = true;
+	$: accountKey = $userToken ? `anixart:${$userToken.id}` : $siteSession ? `site:${$siteSession.user.id}` : 'guest';
+	let mounted = false;
+	let loadedAccount = undefined;
+	$: if (mounted && ($authReady || $userToken) && accountKey !== loadedAccount) {
+		loadedAccount = accountKey;
 		load(true);
 	}
 
 	// Категории-статусы важнее «избранного» — они идут первыми.
 	const cats = [
-		{ key: 1, label: 'Смотрю' },
-		{ key: 2, label: 'В планах' },
-		{ key: 3, label: 'Просмотрено' },
-		{ key: 4, label: 'Отложено' },
-		{ key: 5, label: 'Брошено' },
-		{ key: 'fav', label: 'Избранное' }
+		{ key: 1, label: 'Смотрю', color: 'var(--watching-color)' },
+		{ key: 2, label: 'В планах', color: 'var(--plan-color)' },
+		{ key: 3, label: 'Просмотрено', color: 'var(--completed-color)' },
+		{ key: 4, label: 'Отложено', color: 'var(--hold-on-color)' },
+		{ key: 5, label: 'Брошено', color: 'var(--dropped-color)' },
+		{ key: 'fav', label: 'Избранное', color: 'var(--primary-color)' }
 	];
 
 	let active = /** @type {number | 'fav'} */ (1);
@@ -102,7 +105,7 @@
 			const n = Number(t);
 			if ([1, 2, 3, 4, 5].includes(n)) active = n;
 		}
-		load(true);
+		mounted = true;
 	});
 </script>
 
@@ -111,16 +114,9 @@
 <div class="page">
 	<h1>Закладки</h1>
 
-	{#if siteOnly}
-		<div class="tabs no-scrollbar">
-			{#each cats as c}
-				<button class="tab" class:active={active === c.key} on:click={() => pick(c.key)}>{c.label}</button>
-			{/each}
-		</div>
-		<div class="list">
-			<GridList {items} {loading} {loadingMore} onMore={more} empty="Здесь пока пусто" />
-		</div>
-	{:else if !$userToken}
+	{#if !$authReady && !$userToken}
+		<Spinner center label="Загрузка…" />
+	{:else if !$userToken && !$siteSession}
 		<div class="empty">
 			<p>Войдите, чтобы видеть закладки</p>
 			<a class="btn" href="/login">Войти</a>
@@ -128,7 +124,10 @@
 	{:else}
 		<div class="tabs no-scrollbar">
 			{#each cats as c}
-				<button class="tab" class:active={active === c.key} on:click={() => pick(c.key)}>{c.label}</button>
+				<button class="tab" class:active={active === c.key} on:click={() => pick(c.key)}>
+					<span class="dot" style={`background:${c.color}`}></span>
+					{c.label}
+				</button>
 			{/each}
 		</div>
 		<div class="list">
@@ -159,8 +158,11 @@
 		flex-shrink: 0;
 	}
 	.tab {
+		display: inline-flex;
+		align-items: center;
+		gap: 7px;
 		white-space: nowrap;
-		padding: 9px 16px;
+		padding: 9px 15px;
 		border: 1px solid var(--glass-border);
 		background: var(--alt-background-color);
 		color: var(--secondary-text-color);
@@ -168,7 +170,20 @@
 		cursor: pointer;
 		font-weight: 600;
 		font-size: 13px;
-		transition: all 0.2s ease;
+		transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+	}
+	.tab:hover:not(.active) {
+		border-color: var(--control-border);
+		color: var(--text-color);
+	}
+	.tab .dot {
+		width: 8px;
+		height: 8px;
+		border-radius: 50%;
+		flex-shrink: 0;
+	}
+	.tab.active .dot {
+		background: #fff !important;
 	}
 	.tab.active {
 		background: var(--primary-color);

@@ -170,8 +170,8 @@
 						{/if}
 						<footer>
 							<span><Icon name="star" size={15} /> {a.vote_count || 0}</span>
-							<span>💬 {a.comment_count || 0}</span>
-							<span>🔁 {a.repost_count || 0}</span>
+							<span><Icon name="comment" size={15} /> {a.comment_count || 0}</span>
+							<span><Icon name="share" size={15} /> {a.repost_count || 0}</span>
 						</footer>
 					</article>
 				{/each}

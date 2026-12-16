@@ -26,6 +26,7 @@
 
 	let dismissed = true;
 	let notifyDismissed = true;
+	let updateDismissed = false;
 	let ios = false;
 	let steps = false;
 
@@ -95,11 +96,14 @@
 	}
 </script>
 
-{#if $updateReady}
+{#if $updateReady && !updateDismissed}
 	<div class="bar update" role="status">
-		<Icon name="discover" size={18} />
+		<span class="ic"><Icon name="refresh" size={17} /></span>
 		<span class="one-line">Доступно обновление приложения</span>
 		<button class="go" on:click={applyUpdate}>Обновить</button>
+		<button class="close" on:click={() => (updateDismissed = true)} aria-label="Скрыть">
+			<Icon name="close" size={16} />
+		</button>
 	</div>
 {:else if canNotify}
 	<div class="bar" role="complementary">
@@ -147,10 +151,10 @@
 		padding: 12px 14px;
 		border-radius: 18px;
 		border: 1px solid var(--glass-border);
-		background: var(--elevated-color);
-		box-shadow: 0 14px 40px rgba(0, 0, 0, 0.45);
+		background: var(--surface-popover);
+		box-shadow: var(--shadow-pop);
 		color: var(--text-color);
-		animation: fadeInUp 0.3s ease both;
+		animation: fadeInUp 0.3s ease backwards;
 	}
 	.bar.update {
 		border-color: color-mix(in srgb, var(--primary-color) 45%, var(--glass-border));

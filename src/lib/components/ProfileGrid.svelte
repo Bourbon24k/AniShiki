@@ -10,13 +10,15 @@
 	<div class="grid">
 		{#each profiles as p (p.id)}
 			<a class="pcard" href={typeof p.id === 'string' && p.id.includes('-') ? `/u/${p.id}` : `/profile/${p.id}`}>
-				<div class="ava">
-					{#if p.avatar}
-						<img src={p.avatar} alt="" referrerpolicy="no-referrer" />
-					{:else}
-						<Icon name="user" size={26} />
-					{/if}
-					{#if p.is_online}<span class="online"></span>{/if}
+				<div class="ava-wrap">
+					<div class="ava">
+						{#if p.avatar}
+							<img src={p.avatar} alt="" referrerpolicy="no-referrer" />
+						{:else}
+							<Icon name="user" size={26} />
+						{/if}
+					</div>
+					{#if p.is_online}<span class="online" aria-label="В сети"></span>{/if}
 				</div>
 				<span class="login">{p.login}</span>
 				{#if p.status}<span class="status">{p.status}</span>{/if}
@@ -48,10 +50,14 @@
 		transform: translateY(-3px);
 		border-color: var(--primary-color);
 	}
-	.ava {
+	.ava-wrap {
 		position: relative;
 		width: 64px;
 		height: 64px;
+	}
+	.ava {
+		width: 100%;
+		height: 100%;
 		border-radius: 50%;
 		overflow: hidden;
 		display: grid;
@@ -66,8 +72,8 @@
 	}
 	.online {
 		position: absolute;
-		bottom: 2px;
-		right: 2px;
+		bottom: 1px;
+		right: 1px;
 		width: 14px;
 		height: 14px;
 		border-radius: 50%;

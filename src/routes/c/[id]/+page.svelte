@@ -8,6 +8,7 @@
 		removeFromCollection
 	} from '$lib/collections';
 	import { showToast } from '$lib/stores';
+	import { fmtCount } from '$lib/utils';
 	import AnimeCard from '$lib/components/AnimeCard.svelte';
 	import Icon from '$lib/components/Icon.svelte';
 	import Spinner from '$lib/components/Spinner.svelte';
@@ -110,8 +111,11 @@
 						<h1>{collection.title}</h1>
 						{#if collection.description}<p class="desc">{collection.description}</p>{/if}
 						<p class="meta">
-							<a href={`/u/${collection.author.id}`}>{collection.author.username}</a>
-							· {collection.releases.length} тайтлов
+							{#if collection.author?.id}
+								<a href={`/u/${collection.author.id}`}>{collection.author?.username || 'Пользователь'}</a>
+								·
+							{/if}
+							{fmtCount(collection.releases.length, ['тайтл', 'тайтла', 'тайтлов'])}
 							{#if !collection.is_public}· скрытая{/if}
 						</p>
 					{/if}
@@ -136,7 +140,7 @@
 				<div class="grid">
 					{#each collection.releases as r (r.id)}
 						<div class="cell">
-							<AnimeCard anime={r} type="grid" />
+							<AnimeCard anime={r} />
 							{#if collection.isMine}
 								<button class="rm" aria-label="Убрать" on:click={() => removeItem(r.id)}>
 									<Icon name="close" size={14} />

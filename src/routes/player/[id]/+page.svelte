@@ -3,7 +3,7 @@
 	import { page } from '$app/stores';
 	import { goto } from '$app/navigation';
 	import { getApi } from '$lib/api';
-	import { userToken, playingSettings, showToast } from '$lib/stores';
+	import { userToken, playingSettings, playerSettings, showToast } from '$lib/stores';
 	import { supabaseEnabled } from '$lib/supabase';
 	import { siteProfile, siteSession, currentSiteName } from '$lib/stores/auth';
 	import { saveHistory, getHistoryEntry, logActivity } from '$lib/sitedata';
@@ -65,14 +65,19 @@
 	let stageEl;
 	let hls = null;
 
-	// Состояние кастомного плеера
+	// Состояние кастомного плеера (стартовые значения берём из настроек плеера)
 	let paused = true;
 	let currentTime = 0;
 	let duration = 0;
 	let buffered;
-	let volume = 1;
-	let muted = false;
-	let rate = 1;
+	let volume =
+		$playerSettings?.saveUserVolume?.enabled &&
+		Number.isFinite(Number($playerSettings?.saveUserVolume?.lastValue))
+			? Math.max(0, Math.min(1, Number($playerSettings.saveUserVolume.lastValue)))
+			: 1;
+	let muted = volume === 0;
+	let rate = Number($playerSettings?.defaultSpeed) || 1;
+	let aspectRatio = $playerSettings?.defaultAspectRatio || '16-9';
 	let buffering = false;
 	let controlsVisible = true;
 	let settingsOpen = false;
@@ -342,9 +347,19 @@
 	$: showSkipIntro = mode !== 'iframe' && duration > 0 && currentTime >= introPromptStart() && currentTime < introPromptEnd() && !buffering && !paused;
 	$: showSkipEnding = mode !== 'iframe' && duration > 0 && currentTime >= endingStart() && currentTime < duration - 2 && canNext && !buffering;
 	function setVol(v) {
-		if (!videoEl) return;
-		videoEl.volume = v;
-		videoEl.muted = v === 0;
+		const clamped = Math.max(0, Math.min(1, Number(v) || 0));
+		volume = clamped;
+		muted = clamped === 0;
+		if (videoEl) {
+			videoEl.volume = clamped;
+			videoEl.muted = clamped === 0;
+		}
+		if ($playerSettings?.saveUserVolume?.enabled) {
+			playerSettings.update((s) => ({
+				...s,
+				saveUserVolume: { ...s.saveUserVolume, lastValue: clamped }
+			}));
+		}
 		showControlsTemp();
 	}
 	function toggleMute() {
@@ -355,6 +370,17 @@
 		rate = r;
 		if (videoEl) videoEl.playbackRate = r;
 		settingsOpen = false;
+	}
+	function setAspect(val) {
+		aspectRatio = val;
+		settingsOpen = false;
+	}
+	function onStageClick() {
+		if (settingsOpen) {
+			settingsOpen = false;
+			return;
+		}
+		togglePlay();
 	}
 	async function togglePip() {
 		try {
@@ -371,8 +397,8 @@
 	let autoNextLeft = 0;
 	let autoNextTimer = null;
 	function onEnded() {
-		if (!canNext) return;
 		saveProgress(true);
+		if (!canNext || !$playerSettings?.autoplayEpisode) return;
 		autoNextLeft = 5;
 		clearInterval(autoNextTimer);
 		autoNextTimer = setInterval(() => {
@@ -713,6 +739,8 @@
 		clearWatchdog();
 		buffering = true;
 		videoEl.playbackRate = rate;
+		videoEl.volume = volume;
+		videoEl.muted = muted;
 		// позиция: смена качества/озвучки или одноразовый resume (pendingSeek уже выставлен)
 		const seekTarget = pendingSeek;
 		pendingSeek = 0;
@@ -955,7 +983,7 @@
 </svelte:head>
 
 <div class="player">
-	<header class="topbar glass">
+	<header class="topbar">
 		<button class="back" on:click={() => goto(`/release/${releaseId}`)}><Icon name="back" size={20} /></button>
 		<div class="titles">
 			<span class="t">{release?.title_ru || 'Загрузка…'}</span>
@@ -997,10 +1025,12 @@
 				{:else}
 					<!-- svelte-ignore a11y-media-has-caption -->
 					<!-- svelte-ignore a11y-click-events-have-key-events a11y-no-static-element-interactions -->
-					<div class="video-wrap" on:click={togglePlay} on:dblclick={toggleFs}>
+					<div class="video-wrap" on:click={onStageClick} on:dblclick={toggleFs}>
 						<video
 							bind:this={videoEl}
 							class="vid"
+							class:ratio-4-3={aspectRatio === '4-3'}
+							class:ratio-fit={aspectRatio === 'fit'}
 							playsinline
 							bind:paused
 							bind:currentTime
@@ -1010,7 +1040,11 @@
 							bind:buffered
 							use:webkitFs
 							on:error={() => fallbackToIframe('video error')}
-							on:loadedmetadata={() => { clearWatchdog(); buffering = false; }}
+							on:loadedmetadata={() => {
+								clearWatchdog();
+								buffering = false;
+								if (videoEl) videoEl.playbackRate = rate;
+							}}
 							on:waiting={() => (buffering = true)}
 							on:playing={() => { clearWatchdog(); buffering = false; }}
 							on:canplay={() => { clearWatchdog(); buffering = false; }}
@@ -1143,6 +1177,14 @@
 														{#each [0.5, 0.75, 1, 1.25, 1.5, 2] as r}
 															<button class:active={r === rate} on:click={() => setRate(r)}>{r}×</button>
 														{/each}
+													</div>
+												</div>
+												<div class="msec">
+													<span class="mlabel">Формат</span>
+													<div class="mopts">
+														<button class:active={aspectRatio === '16-9'} on:click={() => setAspect('16-9')}>16:9</button>
+														<button class:active={aspectRatio === '4-3'} on:click={() => setAspect('4-3')}>4:3</button>
+														<button class:active={aspectRatio === 'fit'} on:click={() => setAspect('fit')}>Заполнить</button>
 													</div>
 												</div>
 												<div class="msec">
@@ -1326,6 +1368,7 @@
 		padding: env(safe-area-inset-top, 0px) 16px 0;
 		height: calc(56px + env(safe-area-inset-top, 0px));
 		z-index: 10;
+		background: var(--alt-background-color);
 		border-bottom: 1px solid var(--glass-border);
 	}
 	.back,
@@ -1339,10 +1382,11 @@
 		color: var(--text-color);
 		border-radius: 10px;
 		cursor: pointer;
+		transition: background 0.15s ease;
 	}
 	.back:hover,
 	.panel-toggle:hover {
-		background: rgba(255, 255, 255, 0.08);
+		background: var(--control-surface);
 	}
 	.titles {
 		flex: 1;
@@ -1383,6 +1427,8 @@
 		position: absolute;
 		inset: 0;
 		display: flex;
+		align-items: center;
+		justify-content: center;
 	}
 	.vid {
 		width: 100%;
@@ -1390,6 +1436,18 @@
 		border: none;
 		background: #000;
 		display: block;
+		object-fit: contain;
+	}
+	video.vid.ratio-fit {
+		object-fit: cover;
+	}
+	video.vid.ratio-4-3 {
+		max-width: 100%;
+		max-height: 100%;
+		width: auto;
+		height: 100%;
+		aspect-ratio: 4 / 3;
+		object-fit: fill;
 	}
 	iframe.vid {
 		position: absolute;
@@ -1599,6 +1657,7 @@
 	.ct-title {
 		font-size: 16px;
 		font-weight: 700;
+		color: #fff;
 		text-shadow: 0 1px 6px rgba(0, 0, 0, 0.7);
 	}
 	.ct-sub {

@@ -3,7 +3,7 @@
 	import { getApi } from '$lib/api';
 	import { dedupeById } from '$lib/utils';
 	import AnimeCard from '$lib/components/AnimeCard.svelte';
-	import Spinner from '$lib/components/Spinner.svelte';
+	import Skeleton from '$lib/components/Skeleton.svelte';
 
 	const days = [
 		['monday', 'Понедельник'],
@@ -44,14 +44,25 @@
 
 	<div class="day-tabs no-scrollbar">
 		{#each days as [key, label], i}
+			{@const cnt = data ? dedupeById(data[key]).length : null}
 			<button class="day" class:active={active === key} class:today={i === todayIdx} on:click={() => (active = key)}>
-				{label}
+				{#if i === todayIdx}<span class="today-dot" aria-hidden="true"></span>{/if}
+				<span>{label}</span>
+				{#if cnt != null}<span class="cnt">{cnt}</span>{/if}
 			</button>
 		{/each}
 	</div>
 
 	{#if loading}
-		<Spinner center label="Загрузка…" />
+		<div class="grid">
+			{#each Array(12) as _}
+				<div class="sk-card">
+					<Skeleton aspect="2/3" radius="16px" />
+					<Skeleton h="13px" w="82%" radius="6px" />
+					<Skeleton h="11px" w="48%" radius="6px" />
+				</div>
+			{/each}
+		</div>
 	{:else if failed || !data}
 		<div class="empty">
 			<p>Не удалось загрузить расписание</p>
@@ -63,7 +74,7 @@
 				{@const list = dedupeById(data[key])}
 				{#if list.length}
 					<div class="grid">
-						{#each list as r (r.id)}<AnimeCard anime={r} type="grid" />{/each}
+						{#each list as r (r.id)}<AnimeCard anime={r} />{/each}
 					</div>
 				{:else}
 					<p class="empty">На {label.toLowerCase()} ничего не запланировано</p>
@@ -89,10 +100,16 @@
 		gap: 8px;
 		overflow-x: auto;
 		margin-bottom: 24px;
+		padding-right: 24px;
+		-webkit-mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent 100%);
+		mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent 100%);
 	}
 	.day {
+		display: inline-flex;
+		align-items: center;
+		gap: 7px;
 		white-space: nowrap;
-		padding: 10px 18px;
+		padding: 10px 16px;
 		border: 1px solid var(--glass-border);
 		background: var(--alt-background-color);
 		color: var(--secondary-text-color);
@@ -100,14 +117,41 @@
 		cursor: pointer;
 		font-weight: 600;
 		font-size: 14px;
+		transition: border-color 0.16s ease, background 0.16s ease, color 0.16s ease;
+	}
+	.day:hover:not(.active) {
+		border-color: var(--control-border);
+		color: var(--text-color);
 	}
 	.day.today {
-		border-color: var(--primary-color);
+		border-color: color-mix(in srgb, var(--primary-color) 65%, var(--glass-border));
+		color: var(--text-color);
+	}
+	.today-dot {
+		width: 7px;
+		height: 7px;
+		border-radius: 50%;
+		background: var(--primary-color);
+		flex-shrink: 0;
+	}
+	.day.active .today-dot {
+		background: #fff;
+	}
+	.day .cnt {
+		font-size: 11.5px;
+		font-weight: 700;
+		opacity: 0.72;
+		font-variant-numeric: tabular-nums;
 	}
 	.day.active {
 		background: var(--primary-color);
 		color: #fff;
 		border-color: transparent;
+	}
+	.sk-card {
+		display: flex;
+		flex-direction: column;
+		gap: 7px;
 	}
 	.grid {
 		display: grid;

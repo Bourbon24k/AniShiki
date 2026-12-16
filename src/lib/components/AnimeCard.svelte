@@ -1,26 +1,30 @@
 <script>
 	import { returnEpisodeString, getAgeRate, getStatusInfo, parseGenres, thumb } from '$lib/utils';
+	import { guiSettings } from '$lib/stores';
 	import Icon from './Icon.svelte';
 
 	export let anime;
-	export let type = 'grid'; // 'grid' | 'full-row' | 'poster'
+	/** @type {'grid' | 'full-row' | 'poster' | null} */
+	export let type = null;
 	/** @type {number | null} */
 	export let index = null;
 
 	let imgFailed = false;
+	$: cardType = type || ($guiSettings?.releaseCardType === 'poster' ? 'poster' : 'grid');
 	$: status = getStatusInfo(anime?.status);
 	// Карточки «Продолжить просмотр» приходят со ссылкой в плеер, подписью серии и прогрессом.
 	$: link = anime?.href || `/release/${anime?.id}`;
 	$: progress = Number(anime?.progress) || 0;
-	$: poster = thumb(anime?.image || anime?.poster, { w: type === 'full-row' ? 256 : 320 });
+	$: poster = thumb(anime?.image || anime?.poster, { w: cardType === 'full-row' ? 256 : 320 });
 	$: if (poster) imgFailed = false;
 	$: epStr = returnEpisodeString(anime);
 	// Своя оценка приходит под разными именами в зависимости от ручки.
 	$: myVote = Number(anime?.your_vote ?? anime?.my_vote ?? 0) || 0;
-	$: hasMeta = epStr !== '?' || anime?.year != null;
+	$: metaParts = [epStr !== '?' ? `${epStr} эп.` : null, anime?.year != null ? String(anime.year) : null].filter(Boolean);
+	$: metaLine = metaParts.join(' · ');
 </script>
 
-<a href={link} class="card {type}" style="--idx:{index}">
+<a href={link} class="card {cardType}" style="--idx:{index}">
 	<div class="poster">
 		{#if poster && !imgFailed}
 			<img src={poster} alt={anime.title_ru} loading="lazy" decoding="async" referrerpolicy="no-referrer" on:error={() => (imgFailed = true)} />
@@ -29,7 +33,7 @@
 		{/if}
 		<div class="shade"></div>
 		{#if index != null}
-			<span class="num">{String(index + 1).padStart(2, '0')}</span>
+			<span class="num" class:top={cardType === 'poster'}>{String(index + 1).padStart(2, '0')}</span>
 		{/if}
 		{#if anime?.status}
 			<span class="status" style="--c:{status.color}">{status.text}</span>
@@ -37,12 +41,14 @@
 		{#if anime?.age_rating != null}
 			<span class="age">{getAgeRate(anime?.age_rating)}</span>
 		{/if}
-		{#if myVote > 0}
-			<span class="my-vote" title={`Ваша оценка: ${myVote} из 5`}>
-				<Icon name="star" size={12} fill="#fff" />{myVote}
-			</span>
-		{:else if anime?.grade}
-			<span class="grade"><Icon name="star" size={12} fill="#ffc107" />{anime.grade.toFixed(1)}</span>
+		{#if cardType !== 'poster'}
+			{#if myVote > 0}
+				<span class="my-vote" title={`Ваша оценка: ${myVote} из 5`}>
+					<Icon name="star" size={12} fill="#fff" />{myVote}
+				</span>
+			{:else if anime?.grade}
+				<span class="grade"><Icon name="star" size={12} fill="#ffc107" />{anime.grade.toFixed(1)}</span>
+			{/if}
 		{/if}
 		{#if anime?.href}
 			<span class="resume"><Icon name="play" size={20} /></span>
@@ -50,29 +56,36 @@
 		{#if progress > 0}
 			<span class="bar"><i style={`width:${Math.min(100, progress)}%`}></i></span>
 		{/if}
-		{#if type === 'poster'}
-			<div class="poster-info">
+		{#if cardType === 'poster'}
+			<div class="poster-info" class:with-bar={progress > 0}>
 				<h3>{anime.title_ru}</h3>
-				{#if hasMeta}<span class="meta">{epStr} эп.{anime.year ? ` · ${anime.year}` : ''}</span>{/if}
+				{#if anime?.badge}<span class="pbadge">{anime.badge}</span>{/if}
+				<div class="poster-meta">
+					{#if myVote > 0}
+						<span class="pvote"><Icon name="star" size={11} fill="#fff" />{myVote}</span>
+					{:else if anime?.grade}
+						<span class="pgrade"><Icon name="star" size={11} fill="#ffc107" />{anime.grade.toFixed(1)}</span>
+					{/if}
+					{#if metaLine}<span class="meta">{metaLine}</span>{/if}
+				</div>
 			</div>
 		{/if}
 	</div>
 
-	{#if type !== 'poster'}
+	{#if cardType !== 'poster'}
 		<div class="info">
 			<h3 class="title">{anime.title_ru}</h3>
 			{#if anime?.badge}<span class="badge">{anime.badge}</span>{/if}
-			{#if type === 'full-row'}
+			{#if cardType === 'full-row'}
 				<p class="alt">{anime.title_original || ''}</p>
-				<p class="desc">{(anime.description || '').slice(0, 220)}</p>
+				<p class="desc">{anime.description || ''}</p>
 			{/if}
-			{#if hasMeta}
+			{#if metaLine}
 				<div class="meta">
-					<span>{epStr} эп.</span>
-					{#if anime.year}<span>· {anime.year}</span>{/if}
+					<span>{metaLine}</span>
 				</div>
 			{/if}
-			{#if type === 'full-row'}
+			{#if cardType === 'full-row'}
 				<div class="genres">
 					{#each parseGenres(anime.genres, 4) as g}
 						<span class="genre">{g}</span>
@@ -94,7 +107,8 @@
 	/* Карточки за пределами экрана не верстаются и не рисуются. На списках
 	   в сотню тайтлов это основная экономия. `auto` в intrinsic-size запоминает
 	   последний размер, поэтому полоса прокрутки не скачет. */
-	.card.grid {
+	.card.grid,
+	.card.poster {
 		content-visibility: auto;
 		contain-intrinsic-size: auto 300px;
 	}
@@ -109,11 +123,11 @@
 		overflow: hidden;
 		background: var(--skeleton-background-color);
 		border-radius: 16px;
-		box-shadow: 0 4px 16px rgba(0, 0, 0, 0.16);
+		box-shadow: 0 4px 16px rgba(0, 0, 0, 0.14);
 		transition: box-shadow 0.25s ease;
 	}
 	.card:hover .poster {
-		box-shadow: 0 12px 28px rgba(0, 0, 0, 0.32);
+		box-shadow: var(--shadow-pop);
 	}
 	.poster img {
 		width: 100%;
@@ -153,6 +167,14 @@
 		text-shadow: 0 2px 12px rgba(0, 0, 0, 0.6);
 		font-family: var(--font-mono, 'JetBrains Mono', monospace);
 		pointer-events: none;
+	}
+	/* В режиме «Только постер» снизу уже стоит название — переносим номер наверх,
+	   под статус, чтобы цифры и текст не перекрывали друг друга. */
+	.num.top {
+		bottom: auto;
+		top: 34px;
+		left: 9px;
+		font-size: 28px;
 	}
 
 	/* Без backdrop-filter: три размытия на карточку — это сотни слоёв на
@@ -269,25 +291,58 @@
 		right: 10px;
 		bottom: 10px;
 		z-index: 2;
+		display: flex;
+		flex-direction: column;
+		gap: 3px;
+	}
+	.poster-info.with-bar {
+		bottom: 12px;
 	}
 	.poster-info h3 {
 		font-size: 13px;
 		font-weight: 700;
+		line-height: 1.25;
 		color: #fff;
 		display: -webkit-box;
 		-webkit-line-clamp: 2;
 		line-clamp: 2;
 		-webkit-box-orient: vertical;
 		overflow: hidden;
-		text-shadow: 0 1px 6px rgba(0, 0, 0, 0.8);
+		text-shadow: 0 1px 6px rgba(0, 0, 0, 0.85);
+	}
+	.pbadge {
+		font-size: 11px;
+		font-weight: 700;
+		color: #ff6b8f;
+		text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
+	}
+	.poster-meta {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		flex-wrap: wrap;
+	}
+	.pgrade,
+	.pvote {
+		display: inline-flex;
+		align-items: center;
+		gap: 2px;
+		font-size: 11px;
+		font-weight: 700;
+		color: #fff;
+	}
+	.pvote {
+		padding: 1px 5px;
+		border-radius: 5px;
+		background: var(--primary-color);
 	}
 	.poster-info .meta {
 		font-size: 11px;
-		color: rgba(255, 255, 255, 0.8);
+		color: rgba(255, 255, 255, 0.82);
 	}
 	.card.poster .shade {
 		opacity: 1;
-		background: linear-gradient(to top, rgba(0, 0, 0, 0.85) 0%, transparent 55%);
+		background: linear-gradient(to top, rgba(0, 0, 0, 0.9) 0%, rgba(0, 0, 0, 0.45) 38%, transparent 68%);
 	}
 
 	/* full-row */

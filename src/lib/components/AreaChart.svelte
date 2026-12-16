@@ -129,7 +129,11 @@
 		<div class="labels">
 			{#each points as p, i}
 				{#if i === 0 || i === points.length - 1 || (points.length > 4 && i === Math.floor(points.length / 2))}
-					<span style={`left:${points.length > 1 ? (coords[i].x / WIDTH) * 100 : 50}%`}>{p.label}</span>
+					<span
+						class:first={i === 0}
+						class:last={i === points.length - 1 && points.length > 1}
+						style={`left:${points.length > 1 ? (coords[i].x / WIDTH) * 100 : 50}%`}
+					>{p.label}</span>
 				{/if}
 			{/each}
 		</div>
@@ -229,5 +233,11 @@
 		font-size: 11.5px;
 		color: var(--third-text-color);
 		white-space: nowrap;
+	}
+	.labels span.first {
+		transform: translateX(0);
+	}
+	.labels span.last {
+		transform: translateX(-100%);
 	}
 </style>

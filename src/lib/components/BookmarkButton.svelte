@@ -46,8 +46,9 @@
 	}
 </script>
 
-<svelte:window on:click={() => (open = false)} />
+<svelte:window on:click={() => (open = false)} on:keydown={(e) => e.key === 'Escape' && (open = false)} />
 
+<!-- svelte-ignore a11y-click-events-have-key-events a11y-no-static-element-interactions -->
 <div class="wrap" on:click|stopPropagation>
 	<button class="btn {current?.cls || ''}" on:click={() => (open = !open)}>
 		<Icon name="bookmarkAdd" size={18} />
@@ -55,7 +56,7 @@
 		<Icon name="chevronDown" size={16} />
 	</button>
 	{#if open}
-		<div class="menu glass">
+		<div class="menu">
 			{#each LISTS as l}
 				<button class="opt {l.cls}" class:active={l.id === status} on:click={() => pick(l.id)}>
 					{l.label}
@@ -121,8 +122,18 @@
 		display: flex;
 		flex-direction: column;
 		gap: 2px;
-		z-index: 50;
-		box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
+		z-index: 60;
+		background: var(--surface-popover);
+		border: 1px solid var(--glass-border);
+		backdrop-filter: blur(18px);
+		-webkit-backdrop-filter: blur(18px);
+		box-shadow: var(--shadow-pop);
+	}
+	@media (max-width: 768px) {
+		.menu {
+			left: 50%;
+			transform: translateX(-50%);
+		}
 	}
 	.opt {
 		text-align: left;

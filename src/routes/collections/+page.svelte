@@ -24,7 +24,12 @@
 	let creating = false;
 	let newTitle = '';
 
+	let anixartLoaded = false;
 	$: if ($authReady && siteOnly) loadSite($siteSession?.user?.id ?? null, scope);
+	$: if (($authReady || $userToken) && !siteOnly && !anixartLoaded) {
+		anixartLoaded = true;
+		load(true);
+	}
 
 	async function loadSite(userId, which) {
 		const key = `${userId}:${which}`;
@@ -93,7 +98,10 @@
 		}
 	}
 	onMount(() => {
-		if (!siteOnly) load(true);
+		if ($userToken) {
+			anixartLoaded = true;
+			load(true);
+		}
 	});
 </script>
 
@@ -110,8 +118,14 @@
 		{#if siteOnly}
 			{#if creating}
 				<div class="create">
-					<input bind:value={newTitle} maxlength="100" placeholder="Название коллекции" />
+					<input
+						bind:value={newTitle}
+						maxlength="100"
+						placeholder="Название коллекции"
+						on:keydown={(e) => e.key === 'Enter' && create()}
+					/>
 					<button class="new" on:click={create}>Готово</button>
+					<button class="cancel" on:click={() => { creating = false; newTitle = ''; }}>Отмена</button>
 				</div>
 			{/if}
 			<div class="tabs no-scrollbar">
@@ -161,6 +175,17 @@
 		color: #fff;
 		font-size: 13px;
 		font-weight: 700;
+		cursor: pointer;
+	}
+	.cancel {
+		flex-shrink: 0;
+		padding: 9px 13px;
+		border: 1px solid var(--glass-border);
+		border-radius: 10px;
+		background: transparent;
+		color: var(--secondary-text-color);
+		font-size: 13px;
+		font-weight: 600;
 		cursor: pointer;
 	}
 	.create {

@@ -20,7 +20,7 @@
 		{ href: '/search', icon: 'search', label: 'Поиск' },
 		loggedIn
 			? { href: '/bookmarks', icon: 'bookmark', label: 'Списки' }
-			: { href: '/schedule', icon: 'schedule', label: 'Календарь' },
+			: { href: '/schedule', icon: 'schedule', label: 'Расписание' },
 		loggedIn
 			? { href: '/notifications', icon: 'notification', label: 'События', badge: $notificationCount }
 			: { href: '/login', icon: 'user', label: 'Войти' }
@@ -59,8 +59,8 @@
 		bottom: 0;
 		left: 0;
 		right: 0;
-		height: calc(var(--nav-height) + var(--safe-bottom, 0px));
-		padding-bottom: var(--safe-bottom, 0px);
+		height: calc(var(--nav-height) + var(--safe-bottom, 0px) + 4px);
+		padding: 4px 4px calc(var(--safe-bottom, 0px) + 4px);
 		/* Фон ровно как у страницы, а не отдельный оттенок: в standalone на iPhone
 		   под панелью остаётся полоса (её рисует фон окна, за пределами вёрстки).
 		   Совпадающий цвет делает стык невидимым, чем бы полоса ни рисовалась. */

@@ -1,15 +1,18 @@
 <script>
 	import { onMount } from 'svelte';
 	import { getApi } from '$lib/api';
-	import { userToken, showToast } from '$lib/stores';
-	import { siteSession } from '$lib/stores/auth';
+	import { userToken } from '$lib/stores';
+	import { authReady, siteSession } from '$lib/stores/auth';
 	import { listHistory } from '$lib/sitedata';
 	import GridList from '$lib/components/GridList.svelte';
+	import Spinner from '$lib/components/Spinner.svelte';
 
 	$: siteOnly = !$userToken && !!$siteSession;
-	let siteLoaded = false;
-	$: if (siteOnly && !siteLoaded) {
-		siteLoaded = true;
+	$: accountKey = $userToken ? `anixart:${$userToken.id}` : $siteSession ? `site:${$siteSession.user.id}` : 'guest';
+	let mounted = false;
+	let loadedAccount = undefined;
+	$: if (mounted && ($authReady || $userToken) && accountKey !== loadedAccount) {
+		loadedAccount = accountKey;
 		load(true);
 	}
 
@@ -62,13 +65,17 @@
 		pageNum++;
 		load(false);
 	}
-	onMount(() => load(true));
+	onMount(() => {
+		mounted = true;
+	});
 </script>
 
 <svelte:head><title>История — AniShiki</title></svelte:head>
 <div class="page">
 	<h1>История просмотра</h1>
-	{#if !$userToken && !siteOnly}
+	{#if !$authReady && !$userToken}
+		<Spinner center label="Загрузка…" />
+	{:else if !$userToken && !siteOnly}
 		<div class="empty"><p>Войдите, чтобы видеть историю</p><a class="btn" href="/login">Войти</a></div>
 	{:else}
 		<div class="list"><GridList {items} {loading} {loadingMore} onMore={more} empty="История пуста" /></div>

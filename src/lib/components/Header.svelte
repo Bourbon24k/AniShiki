@@ -6,7 +6,7 @@
 	 */
 	import { mobileMenuOpen, userToken } from '$lib/stores';
 	import { siteSession, siteProfile } from '$lib/stores/auth';
-	import { haptic } from '$lib/ios';
+	import { haptic, goBack } from '$lib/ios';
 	import Icon from './Icon.svelte';
 
 	export let showBack = false;
@@ -16,7 +16,7 @@
 
 	function back() {
 		haptic('light');
-		history.back();
+		goBack('/');
 	}
 </script>
 
@@ -89,6 +89,7 @@
 	.ava {
 		overflow: hidden;
 		background: var(--alt-background-color);
+		border: 1px solid var(--glass-border);
 		color: var(--secondary-text-color);
 	}
 	.ava img {

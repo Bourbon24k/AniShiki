@@ -5,7 +5,7 @@
 	import { browser } from '$app/environment';
 	import { getApi } from '$lib/api';
 	import { userToken } from '$lib/stores';
-	import { thumb } from '$lib/utils';
+	import { thumb, fmtCount } from '$lib/utils';
 	import { GENRE_GROUPS, FEATURED_GENRES, canonicalGenre } from '$lib/genres';
 	import {
 		buildFilter,
@@ -42,6 +42,7 @@
 	let history = [];
 
 	let filtersOpen = false;
+	let expandedGroups = {};
 
 	/** Сортировка по умолчанию — по популярности: так выдача полезнее «последних». */
 	const DEFAULT_SORT = 3;
@@ -84,20 +85,135 @@
 	let activePreset = 5;
 
 	$: isSearch = query.trim().length > 0;
-	$: activeCount =
-		(f.sort !== DEFAULT_SORT ? 1 : 0) +
-		(f.status_id ? 1 : 0) +
-		(f.category_id ? 1 : 0) +
-		(f.season ? 1 : 0) +
-		(f.start_year ? 1 : 0) +
-		(f.end_year ? 1 : 0) +
-		(f.country ? 1 : 0) +
-		(f.studio ? 1 : 0) +
-		f.genres.length +
-		f.age_ratings.length +
-		f.profile_list_exclusions.length +
-		(f.episodes_from || f.episodes_to ? 1 : 0) +
-		(f.episode_duration_from || f.episode_duration_to ? 1 : 0);
+	$: activeChips = buildActiveChips(f, activePreset);
+	$: activeCount = activeChips.length;
+
+	function findLabel(options, value) {
+		return options.find((o) => o.value === value)?.label || String(value);
+	}
+
+	function buildActiveChips(state, presetId) {
+		const presetPatch = presets.find((p) => p.id === presetId)?.patch || null;
+		const chips = [];
+		if (state.sort !== (presetPatch ? presetPatch.sort : DEFAULT_SORT)) {
+			chips.push({
+				id: 'sort',
+				label: findLabel(SORT_OPTIONS, state.sort),
+				clear: () => { f.sort = DEFAULT_SORT; applyFilters(); }
+			});
+		}
+		if (state.status_id && state.status_id !== presetPatch?.status_id) {
+			chips.push({
+				id: 'status',
+				label: findLabel(STATUS_OPTIONS, state.status_id),
+				clear: () => { f.status_id = null; applyFilters(); }
+			});
+		}
+		if (state.category_id && state.category_id !== presetPatch?.category_id) {
+			chips.push({
+				id: 'category',
+				label: findLabel(CATEGORY_OPTIONS, state.category_id),
+				clear: () => { f.category_id = null; applyFilters(); }
+			});
+		}
+		if (state.season) {
+			chips.push({
+				id: 'season',
+				label: findLabel(SEASON_OPTIONS, state.season),
+				clear: () => { f.season = null; applyFilters(); }
+			});
+		}
+		if (state.start_year || state.end_year) {
+			const label =
+				state.start_year && state.start_year === state.end_year
+					? String(state.start_year)
+					: state.start_year && state.end_year
+						? `${state.start_year}–${state.end_year}`
+						: state.start_year
+							? `с ${state.start_year}`
+							: `до ${state.end_year}`;
+			chips.push({
+				id: 'year',
+				label,
+				clear: () => { f.start_year = null; f.end_year = null; applyFilters(); }
+			});
+		}
+		if (state.country) {
+			chips.push({
+				id: 'country',
+				label: findLabel(COUNTRY_OPTIONS, state.country),
+				clear: () => { f.country = null; applyFilters(); }
+			});
+		}
+		if (state.studio?.trim()) {
+			chips.push({
+				id: 'studio',
+				label: `Студия: ${state.studio.trim()}`,
+				clear: () => { f.studio = null; applyFilters(); }
+			});
+		}
+		if (state.episodes_from || state.episodes_to) {
+			const opt = EPISODE_OPTIONS.find(
+				(o) => o.episodes_from === state.episodes_from && o.episodes_to === state.episodes_to
+			);
+			const label = opt
+				? opt.label
+				: state.episodes_from && state.episodes_to
+					? `${state.episodes_from}–${state.episodes_to} сер.`
+					: state.episodes_from
+						? `от ${state.episodes_from} сер.`
+						: `до ${state.episodes_to} сер.`;
+			chips.push({
+				id: 'episodes',
+				label,
+				clear: () => { f.episodes_from = null; f.episodes_to = null; applyFilters(); }
+			});
+		}
+		if (state.episode_duration_from || state.episode_duration_to) {
+			const opt = DURATION_OPTIONS.find(
+				(o) =>
+					o.episode_duration_from === state.episode_duration_from &&
+					o.episode_duration_to === state.episode_duration_to
+			);
+			chips.push({
+				id: 'duration',
+				label: opt ? opt.label : 'Длительность',
+				clear: () => { f.episode_duration_from = null; f.episode_duration_to = null; applyFilters(); }
+			});
+		}
+		for (const age of state.age_ratings) {
+			chips.push({
+				id: `age:${age}`,
+				label: findLabel(AGE_RATING_OPTIONS, age),
+				clear: () => { f.age_ratings = f.age_ratings.filter((v) => v !== age); applyFilters(); }
+			});
+		}
+		for (const excl of state.profile_list_exclusions) {
+			chips.push({
+				id: `excl:${excl}`,
+				label: `Без: ${findLabel(LIST_EXCLUSIONS, excl)}`,
+				clear: () => {
+					f.profile_list_exclusions = f.profile_list_exclusions.filter((v) => v !== excl);
+					applyFilters();
+				}
+			});
+		}
+		for (const g of state.genres) {
+			chips.push({
+				id: `genre:${g}`,
+				label: state.is_genres_exclude_mode_enabled ? `Кроме: ${g}` : g,
+				clear: () => toggleGenre(g)
+			});
+		}
+		return chips;
+	}
+
+	function visibleGroupItems(group, expanded, selected) {
+		if (expanded[group.name] || group.items.length <= 16) return group.items;
+		const head = group.items.slice(0, 12);
+		const extra = group.items.slice(12).filter((g) => selected.includes(g));
+		return [...head, ...extra];
+	}
 
 	/** Подсказки: совпавшие жанры + недавние запросы. */
 	$: suggestions = buildSuggestions(query, history);
@@ -174,7 +290,10 @@
 		clearTimeout(debounce);
 		// Одна буква почти всегда даёт мусор — ждём осмысленного запроса.
 		if (query.trim().length === 1) return;
-		debounce = setTimeout(() => run(true), 320);
+		debounce = setTimeout(() => {
+			syncUrl();
+			run(true);
+		}, 320);
 	}
 
 	function submitQuery() {
@@ -182,12 +301,14 @@
 		suggestOpen = false;
 		inputEl?.blur();
 		if (query.trim()) history = pushHistory(query);
+		syncUrl();
 		run(true);
 	}
 
 	function clearQuery() {
 		query = '';
 		clearTimeout(debounce);
+		syncUrl();
 		run(true);
 	}
 
@@ -206,6 +327,7 @@
 		suggestOpen = false;
 		inputEl?.blur();
 		if (!f.genres.includes(name)) f.genres = [...f.genres, name];
+		activePreset = -1;
 		syncUrl();
 		run(true);
 	}
@@ -228,6 +350,9 @@
 	}
 
 	function applyFilters() {
+		// В API Anixart текстовый поиск и фильтр каталога — разные ручки:
+		// если пользователь выбирает фильтр, сбрасываем текстовый запрос, чтобы фильтр сработал.
+		if (query.trim()) query = '';
 		activePreset = -1;
 		syncUrl();
 		run(true);
@@ -269,15 +394,28 @@
 		applyFilters();
 	}
 
-	/** Отражаем жанры и запрос в адресе — ссылкой можно поделиться. */
+	/** Отражаем фильтры и запрос в адресе — ссылкой можно поделиться и вернуться назад. */
 	function syncUrl() {
 		if (!browser) return;
 		const params = new URLSearchParams();
 		if (query.trim()) params.set('query', query.trim());
 		for (const g of f.genres) params.append('genre', g);
-		if (activePreset > 0) params.set('type', String(activePreset));
+		if (activePreset >= 0 && activePreset !== 5) {
+			params.set('type', String(activePreset));
+		} else if (activePreset < 0) {
+			if (f.sort !== DEFAULT_SORT) params.set('sort', String(f.sort));
+			if (f.status_id) params.set('status', String(f.status_id));
+			if (f.category_id) params.set('category', String(f.category_id));
+		}
 		if (f.season) params.set('season', String(f.season));
-		if (f.start_year && f.start_year === f.end_year) params.set('year', String(f.start_year));
+		if (f.start_year && f.start_year === f.end_year) {
+			params.set('year', String(f.start_year));
+		} else {
+			if (f.start_year) params.set('start_year', String(f.start_year));
+			if (f.end_year) params.set('end_year', String(f.end_year));
+		}
+		if (f.episodes_from) params.set('ep_from', String(f.episodes_from));
+		if (f.episodes_to) params.set('ep_to', String(f.episodes_to));
 		if (f.country) params.set('country', f.country);
 		if (f.studio?.trim()) params.set('studio', f.studio.trim());
 		const search = params.toString();
@@ -306,18 +444,49 @@
 			}
 		}
 
+		const sortParam = url.get('sort');
+		if (sortParam != null && Number.isFinite(Number(sortParam))) f.sort = Number(sortParam);
+		const statusParam = url.get('status');
+		if (statusParam) f.status_id = Number(statusParam);
+		const catParam = url.get('category');
+		if (catParam) f.category_id = Number(catParam);
+
 		const season = url.get('season');
 		if (season) f.season = Number(season);
 		const year = url.get('year');
 		if (year) {
 			f.start_year = Number(year);
 			f.end_year = Number(year);
+		} else {
+			const sy = url.get('start_year');
+			const ey = url.get('end_year');
+			if (sy) f.start_year = Number(sy);
+			if (ey) f.end_year = Number(ey);
 		}
+		const epFrom = url.get('ep_from');
+		const epTo = url.get('ep_to');
+		if (epFrom) f.episodes_from = Number(epFrom);
+		if (epTo) f.episodes_to = Number(epTo);
 		const country = url.get('country');
 		if (country) f.country = country;
 		const studio = url.get('studio');
 		if (studio) f.studio = studio;
-		if (f.genres.length || season || year || country || studio) activePreset = -1;
+		if (
+			f.genres.length ||
+			sortParam != null ||
+			statusParam ||
+			catParam ||
+			season ||
+			year ||
+			url.get('start_year') ||
+			url.get('end_year') ||
+			epFrom ||
+			epTo ||
+			country ||
+			studio
+		) {
+			activePreset = -1;
+		}
 
 		const q = url.get('query');
 		if (q) query = q;
@@ -357,14 +526,14 @@
 				on:click={() => (filtersOpen = true)}
 				aria-label="Фильтры"
 			>
-				<Icon name="discover" size={19} />
+				<Icon name="filter" size={19} />
 				{#if activeCount}<span class="fbadge">{activeCount}</span>{/if}
 			</button>
 		</div>
 
 		{#if suggestOpen && (suggestions.recent.length || suggestions.genres.length)}
 			<button class="suggest-scrim" on:click={() => (suggestOpen = false)} aria-label="Скрыть подсказки"></button>
-			<div class="suggest glass">
+			<div class="suggest">
 				{#if suggestions.recent.length}
 					<div class="sug-head">
 						<span>Недавнее</span>
@@ -398,15 +567,15 @@
 		</div>
 	{/if}
 
-	{#if f.genres.length}
+	{#if !isSearch && activeChips.length}
 		<div class="active-genres no-scrollbar">
-			<span class="ag-label">{f.is_genres_exclude_mode_enabled ? 'Кроме' : 'Жанры'}:</span>
-			{#each f.genres as g}
-				<button class="chip small active" on:click={() => toggleGenre(g)}>
-					{g} <Icon name="close" size={13} />
+			<span class="ag-label">Фильтры:</span>
+			{#each activeChips as c (c.id)}
+				<button class="chip small active" on:click={c.clear}>
+					{c.label} <Icon name="close" size={13} />
 				</button>
 			{/each}
-			<button class="chip small ghost" on:click={() => { f.genres = []; applyFilters(); }}>Сбросить</button>
+			<button class="chip small ghost" on:click={resetFilters}>Сбросить</button>
 		</div>
 	{/if}
 
@@ -421,7 +590,7 @@
 				<div class="fr-body">
 					<span class="fr-kicker">Франшиза</span>
 					<span class="fr-name">{franchise.name_ru || franchise.name}</span>
-					<span class="fr-cnt">{franchise.release_count} тайтлов</span>
+					<span class="fr-cnt">{fmtCount(franchise.release_count, ['тайтл', 'тайтла', 'тайтлов'])}</span>
 				</div>
 				<Icon name="chevronRight" size={20} />
 			</a>
@@ -438,6 +607,12 @@
 </div>
 
 <Sheet open={filtersOpen} title="Фильтры" tall on:close={() => (filtersOpen = false)}>
+	{#if isSearch}
+		<p class="search-note">
+			Фильтры каталога работают без текстового поиска — при выборе фильтра запрос «{query.trim()}» очистится.
+		</p>
+	{/if}
+
 	<div class="fgroup">
 		<h3>Сортировка</h3>
 		<div class="chips">
@@ -445,28 +620,6 @@
 				<button class="chip small" class:active={f.sort === o.value} on:click={() => { f.sort = o.value; applyFilters(); }}>{o.label}</button>
 			{/each}
 		</div>
-	</div>
-
-	<div class="fgroup">
-		<div class="fgroup-head">
-			<h3>Жанры</h3>
-			<label class="exclude">
-				<input
-					type="checkbox"
-					bind:checked={f.is_genres_exclude_mode_enabled}
-					on:change={applyFilters}
-				/>
-				Исключить выбранные
-			</label>
-		</div>
-		{#each GENRE_GROUPS as group}
-			<h4>{group.name}</h4>
-			<div class="chips">
-				{#each group.items as g}
-					<button class="chip small" class:active={f.genres.includes(g)} on:click={() => toggleGenre(g)}>{g}</button>
-				{/each}
-			</div>
-		{/each}
 	</div>
 
 	<div class="fgroup">
@@ -514,6 +667,37 @@
 				</select>
 			</label>
 		</div>
+	</div>
+
+	<div class="fgroup">
+		<div class="fgroup-head">
+			<h3>Жанры</h3>
+			<label class="exclude">
+				<input
+					type="checkbox"
+					bind:checked={f.is_genres_exclude_mode_enabled}
+					on:change={applyFilters}
+				/>
+				Исключить выбранные
+			</label>
+		</div>
+		{#each GENRE_GROUPS as group}
+			{@const shown = visibleGroupItems(group, expandedGroups, f.genres)}
+			{#if group.name !== 'Жанры'}<h4>{group.name}</h4>{/if}
+			<div class="chips">
+				{#each shown as g}
+					<button class="chip small" class:active={f.genres.includes(g)} on:click={() => toggleGenre(g)}>{g}</button>
+				{/each}
+				{#if group.items.length > 16}
+					<button
+						class="chip small ghost"
+						on:click={() => (expandedGroups = { ...expandedGroups, [group.name]: !expandedGroups[group.name] })}
+					>
+						{expandedGroups[group.name] ? 'Свернуть' : `Показать все (${group.items.length})`}
+					</button>
+				{/if}
+			</div>
+		{/each}
 	</div>
 
 	<div class="fgroup">
@@ -568,7 +752,7 @@
 		<h3>Студия</h3>
 		<input
 			class="studio-input"
-			placeholder="Например, Shenei Animation"
+			placeholder="Например, MAPPA или ufotable"
 			bind:value={f.studio}
 			on:change={applyFilters}
 			on:keydown={(e) => e.key === 'Enter' && applyFilters()}
@@ -685,7 +869,11 @@
 		max-height: 58vh;
 		overflow-y: auto;
 		-webkit-overflow-scrolling: touch;
-		box-shadow: 0 18px 44px rgba(0, 0, 0, 0.4);
+		background: var(--surface-popover);
+		border: 1px solid var(--glass-border);
+		backdrop-filter: blur(20px);
+		-webkit-backdrop-filter: blur(20px);
+		box-shadow: var(--shadow-pop);
 	}
 	.sug-head {
 		display: flex;
@@ -713,7 +901,7 @@
 		align-items: center;
 		gap: 10px;
 		width: 100%;
-		padding: 9px 8px;
+		padding: 9px 10px;
 		border: none;
 		border-radius: 10px;
 		background: transparent;
@@ -721,19 +909,16 @@
 		font-size: 14px;
 		text-align: left;
 		cursor: pointer;
+		transition: background 0.14s ease;
 	}
+	.sug-row:hover,
 	.sug-row:active {
-		background: var(--alt-background-color);
+		background: var(--control-surface);
 	}
 	.sug-chips {
 		display: flex;
 		flex-wrap: wrap;
 		gap: 7px;
-	}
-	.sug-empty {
-		font-size: 13px;
-		color: var(--secondary-text-color);
-		padding: 6px 2px;
 	}
 
 	.presets {
@@ -784,6 +969,20 @@
 	}
 	.chip.ghost {
 		background: transparent;
+	}
+	.chip:hover:not(.active) {
+		border-color: var(--control-border);
+		color: var(--text-color);
+	}
+	.search-note {
+		font-size: 12.5px;
+		line-height: 1.45;
+		color: var(--secondary-text-color);
+		background: var(--control-surface);
+		border: 1px solid var(--glass-border);
+		border-radius: 12px;
+		padding: 10px 12px;
+		margin-bottom: 6px;
 	}
 
 	.content {

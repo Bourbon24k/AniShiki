@@ -44,6 +44,12 @@
 	let picksLoading = true;
 
 	$: heroItems = popular.slice(0, 6);
+	// Исключаем тайтлы из «Популярных новинок» в рядах подборок даже если picks
+	// пришли раньше, чем догрузился popular.
+	$: popularIds = new Set(popular.map((r) => Number(r.id)));
+	$: visiblePicks = picks
+		.map((row) => ({ ...row, items: (row.items || []).filter((r) => !popularIds.has(Number(r.id))) }))
+		.filter((row) => row.items.length >= 4);
 
 	async function loadPopular() {
 		failed = false;
@@ -164,16 +170,6 @@
 		/>
 	{/if}
 
-	{#if picksLoading}
-		<div class="picks-sk">
-			<Skeleton h="26px" w="220px" radius="8px" />
-		</div>
-	{:else}
-		{#each picks as row (row.id)}
-			<ReleaseRow title={row.title} subtitle={row.subtitle} items={row.items} href={row.href} />
-		{/each}
-	{/if}
-
 	<ReleaseRow
 		title="Популярные новинки"
 		subtitle={`${seasonNames[season]} ${year}`}
@@ -183,6 +179,14 @@
 		href={`/search?season=${season}&year=${year}`}
 	/>
 
+	{#if picksLoading}
+		<ReleaseRow title="Подбираем для вас" loading={true} />
+	{:else}
+		{#each visiblePicks as row (row.id)}
+			<ReleaseRow title={row.title} subtitle={row.subtitle} items={row.items} href={row.href} />
+		{/each}
+	{/if}
+
 	{#key retryCount}
 		<LazyRow title="Онгоинги" href="/search?type=1" load={() => catalogPageLive({ sort: 0, status_id: 2 }, 0)} />
 		<LazyRow title="Анонсы" href="/search?type=2" load={() => catalogPageLive({ sort: 0, status_id: 3 }, 0)} />
@@ -191,7 +195,7 @@
 		<LazyRow
 			title="Высокие оценки"
 			subtitle={`Лучшее за ${year - 2}–${year}`}
-			href="/discover"
+			href={`/search?sort=1&start_year=${year - 2}`}
 			load={() => catalogPageLive({ sort: 1, start_year: year - 2 }, 0)}
 		/>
 	{/key}
@@ -205,9 +209,6 @@
 	}
 	.hero-sk {
 		height: clamp(380px, 56vh, 560px);
-		margin-bottom: 34px;
-	}
-	.picks-sk {
 		margin-bottom: 34px;
 	}
 	.offline {
@@ -243,9 +244,6 @@
 		.hero-sk {
 			height: 460px;
 			margin: 0 -12px 18px;
-		}
-		.picks-sk {
-			margin-bottom: 18px;
 		}
 	}
 </style>

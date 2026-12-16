@@ -48,7 +48,7 @@ export const qualityValues = [
 export const aspectRatioValues = [
 	{ label: '16:9', value: '16-9' },
 	{ label: '4:3', value: '4-3' },
-	{ label: 'Fit', value: 'fit' }
+	{ label: 'Заполнить', value: 'fit' }
 ];
 
 export const playerSpeedValues = [
@@ -87,13 +87,20 @@ export function getNumericWord(number, words) {
 }
 
 export function returnEpisodeString(anime) {
-	let released = anime?.episodes_released;
-	let total = anime?.episodes_total;
-	if (total == null && released == null) return '?';
-	if (total == null) total = '?';
-	if (released == null) released = '?';
-	if (total === released) return String(total);
+	const rawReleased = anime?.episodes_released;
+	const rawTotal = anime?.episodes_total;
+	const released = rawReleased != null && Number(rawReleased) > 0 ? Number(rawReleased) : null;
+	const total = rawTotal != null && Number(rawTotal) > 0 ? Number(rawTotal) : null;
+	if (released == null && total == null) return '?';
+	if (released == null) return String(total);
+	if (total == null || total === released) return String(released);
 	return `${released} из ${total}`;
+}
+
+/** Счётчик с правильным русским склонением: «12 450 оценок», «3 тайтла». */
+export function fmtCount(n, words) {
+	const num = Math.max(0, Math.floor(Number(n) || 0));
+	return `${fmtNum(num)} ${getNumericWord(num, words)}`;
 }
 
 export function getAgeRate(rate) {

@@ -53,13 +53,13 @@
 				<h2>{release.title_ru}</h2>
 				<p class="orig">{release.title_original || ''}</p>
 				<div class="meta">
-					{#if release.grade}<span class="g"><Icon name="star" size={14} fill="#ffc107" />{release.grade.toFixed(1)}</span>{/if}
+					{#if release.grade}<span class="g"><Icon name="star" size={14} fill="var(--star-color)" />{release.grade.toFixed(1)}</span>{/if}
 					{#if release.year}<span>{release.year}</span>{/if}
-					<span>{returnEpisodeString(release)} эп.</span>
+					{#if returnEpisodeString(release) !== '?'}<span>{returnEpisodeString(release)} эп.</span>{/if}
 					{#if release.status}<span class="st" style="--c:{getStatusInfo(release.status).color}">{getStatusInfo(release.status).text}</span>{/if}
 				</div>
 				<div class="genres">{#each parseGenres(release.genres, 5) as g}<span>{g}</span>{/each}</div>
-				<p class="desc">{(release.description || '').slice(0, 300)}</p>
+				{#if release.description}<p class="desc">{release.description}</p>{/if}
 			</div>
 		</a>
 	{/if}
@@ -101,7 +101,12 @@
 		gap: 24px;
 		padding: 20px;
 		border-radius: 20px;
-		animation: fadeInUp 0.4s ease;
+		animation: fadeInUp 0.4s ease backwards;
+		transition: border-color 0.18s ease, transform 0.18s ease;
+	}
+	.card:hover {
+		border-color: var(--control-border);
+		transform: translateY(-2px);
 	}
 	.poster {
 		width: 220px;
@@ -136,7 +141,7 @@
 		display: flex;
 		align-items: center;
 		gap: 4px;
-		color: #ffc107;
+		color: var(--star-color);
 	}
 	.meta .st {
 		padding: 3px 10px;
@@ -162,6 +167,11 @@
 		font-size: 14px;
 		line-height: 1.6;
 		color: var(--secondary-text-color);
+		display: -webkit-box;
+		-webkit-line-clamp: 5;
+		line-clamp: 5;
+		-webkit-box-orient: vertical;
+		overflow: hidden;
 	}
 	.empty {
 		text-align: center;

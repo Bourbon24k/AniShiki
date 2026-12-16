@@ -381,6 +381,7 @@
 
 	let passwordDraft = '';
 	let passwordRepeat = '';
+	let showPasswordDraft = false;
 	let emailDraft = '';
 
 	/** Смена пароля и почты идут через сам Supabase Auth, не через profiles. */
@@ -449,8 +450,9 @@
 
 	async function toggleSiteNotification(item) {
 		const previous = $siteProfile?.[item.field];
+		const next = previous === false;
 		try {
-			await updateProfile({ [item.field]: previous !== false });
+			await updateProfile({ [item.field]: next });
 			await refreshProfile();
 		} catch (e) {
 			console.error('site notification', e);
@@ -929,8 +931,32 @@
 </Sheet>
 
 <Sheet open={sheet === 'site-password'} title="Пароль" on:close={() => (sheet = null)}>
-	<label class="f"><span>Новый пароль</span><input type="password" bind:value={passwordDraft} placeholder="Минимум 6 символов" /></label>
-	<label class="f"><span>Ещё раз</span><input type="password" bind:value={passwordRepeat} placeholder="Повторите пароль" /></label>
+	<label class="f">
+		<span>Новый пароль</span>
+		<div class="pw-wrap">
+			{#if showPasswordDraft}
+				<input type="text" bind:value={passwordDraft} placeholder="Минимум 6 символов" />
+			{:else}
+				<input type="password" bind:value={passwordDraft} placeholder="Минимум 6 символов" />
+			{/if}
+			<button
+				type="button"
+				class="pw-eye"
+				on:click={() => (showPasswordDraft = !showPasswordDraft)}
+				aria-label={showPasswordDraft ? 'Скрыть пароль' : 'Показать пароль'}
+			>
+				<Icon name={showPasswordDraft ? 'eyeOff' : 'eye'} size={18} />
+			</button>
+		</div>
+	</label>
+	<label class="f">
+		<span>Ещё раз</span>
+		{#if showPasswordDraft}
+			<input type="text" bind:value={passwordRepeat} placeholder="Повторите пароль" />
+		{:else}
+			<input type="password" bind:value={passwordRepeat} placeholder="Повторите пароль" />
+		{/if}
+	</label>
 	<svelte:fragment slot="footer">
 		<button class="btn primary wide" on:click={saveSitePassword} disabled={siteSaving}>
 			{siteSaving ? 'Сохранение…' : 'Сохранить'}
@@ -1136,14 +1162,14 @@
 		transform: scale(0.99);
 	}
 	.login-cta.secondary {
-		background: var(--background-color);
+		background: var(--control-surface);
 		color: var(--text-color);
-		border: 1px solid var(--glass-border);
+		border: 1px solid var(--control-border);
 	}
 	.login-cta.secondary:hover {
 		filter: none;
-		border-color: color-mix(in srgb, var(--primary-color) 60%, var(--glass-border));
-		background: color-mix(in srgb, var(--primary-color) 8%, var(--background-color));
+		border-color: color-mix(in srgb, var(--primary-color) 65%, var(--control-border));
+		background: color-mix(in srgb, var(--primary-color) 12%, var(--control-surface));
 	}
 
 	.field {
@@ -1285,6 +1311,31 @@
 	.f input:focus,
 	.f textarea:focus {
 		border-color: var(--primary-color);
+	}
+	.pw-wrap {
+		position: relative;
+		display: flex;
+		align-items: center;
+	}
+	.pw-wrap input {
+		padding-right: 44px;
+	}
+	.pw-eye {
+		position: absolute;
+		right: 6px;
+		width: 34px;
+		height: 34px;
+		display: grid;
+		place-items: center;
+		border: none;
+		border-radius: 9px;
+		background: transparent;
+		color: var(--secondary-text-color);
+		cursor: pointer;
+	}
+	.pw-eye:hover {
+		color: var(--text-color);
+		background: var(--control-surface);
 	}
 	.fgroup {
 		padding: 14px 0;

@@ -51,7 +51,11 @@
 	{#if loading}
 		<div class="grid">
 			{#each Array(18) as _}
-				<Skeleton aspect="2/3" radius="16px" />
+				<div class="sk-card">
+					<Skeleton aspect="2/3" radius="16px" />
+					<Skeleton h="13px" w="84%" radius="6px" />
+					<Skeleton h="11px" w="52%" radius="6px" />
+				</div>
 			{/each}
 		</div>
 	{:else if items.length === 0}
@@ -59,12 +63,17 @@
 	{:else}
 		<div class="grid">
 			{#each unique as anime (anime.id ?? anime['@id'])}
-				<AnimeCard {anime} type="grid" />
+				<AnimeCard {anime} />
 			{/each}
 		</div>
 		{#if loadingMore}
 			<div class="grid more-sk">
-				{#each Array(6) as _}<Skeleton aspect="2/3" radius="16px" />{/each}
+				{#each Array(6) as _}
+					<div class="sk-card">
+						<Skeleton aspect="2/3" radius="16px" />
+						<Skeleton h="13px" w="80%" radius="6px" />
+					</div>
+				{/each}
 			</div>
 		{/if}
 		{#if onMore}<div class="sentinel" bind:this={sentinel}></div>{/if}
@@ -82,6 +91,11 @@
 	}
 	.more-sk {
 		margin-top: 18px;
+	}
+	.sk-card {
+		display: flex;
+		flex-direction: column;
+		gap: 7px;
 	}
 	.empty {
 		text-align: center;

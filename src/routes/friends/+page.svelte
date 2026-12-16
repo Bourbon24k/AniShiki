@@ -3,7 +3,7 @@
 	import { getApi } from '$lib/api';
 	import { dedupeById } from '$lib/utils';
 	import { userToken, showToast } from '$lib/stores';
-	import { siteSession } from '$lib/stores/auth';
+	import { authReady, siteSession } from '$lib/stores/auth';
 	import {
 		searchUsers,
 		listFriends,
@@ -24,6 +24,7 @@
 
 	// site-аккаунт
 	$: siteOnly = !$userToken && !!$siteSession;
+	$: siteUid = $siteSession?.user?.id || null;
 	let sFriends = [];
 	let sIncoming = [];
 	let sOutgoing = [];
@@ -31,10 +32,10 @@
 	let query = '';
 	let results = [];
 	let searching = false;
-	let sLoaded = false;
+	let sLoadedFor = null;
 
-	$: if (siteOnly && !sLoaded) {
-		sLoaded = true;
+	$: if ($authReady && siteOnly && siteUid && siteUid !== sLoadedFor) {
+		sLoadedFor = siteUid;
 		loadSite();
 	}
 
@@ -165,7 +166,9 @@
 	<div class="inner">
 		<h1>Друзья</h1>
 
-		{#if siteOnly}
+		{#if !$authReady && !$userToken}
+			<Spinner center label="Загрузка…" />
+		{:else if siteOnly}
 			<div class="search">
 				<Icon name="search" size={18} />
 				<input placeholder="Найти пользователя по нику…" bind:value={query} on:input={onSearch} />

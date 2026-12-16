@@ -7,6 +7,7 @@
  * Всё это чинится здесь одним местом, чтобы остальной код об этом не думал.
  */
 import { browser } from '$app/environment';
+import { goto } from '$app/navigation';
 import { writable } from 'svelte/store';
 
 /** Открыто с домашнего экрана (не во вкладке Safari). */
@@ -61,6 +62,27 @@ export function haptic(kind = 'light') {
 /* ───────────────────────── позиция прокрутки ───────────────────────── */
 
 const scrollMemory = new Map();
+let navDepth = 0;
+
+/** Отметить переход внутри приложения (для безопасной кнопки «Назад»). */
+export function noteNavigation(from, type) {
+	if (!from) return;
+	if (type === 'popstate') navDepth = Math.max(0, navDepth - 1);
+	else navDepth += 1;
+}
+
+/**
+ * Безопасный возврат: если пользователь пришёл по прямой ссылке (внешней или в
+ * новой вкладке), history.back() ничего не сделает — уводим на запасной маршрут.
+ */
+export function goBack(fallback = '/') {
+	if (!browser) return;
+	if (navDepth > 0) {
+		history.back();
+		return;
+	}
+	goto(fallback);
+}
 
 /** Запомнить, где остановился скролл на этом маршруте. */
 export function rememberScroll(key, value) {
@@ -86,7 +108,7 @@ const TRIGGER_RATIO = 0.32; // сколько ширины надо протян
  */
 export function swipeBack(node, options = {}) {
 	let enabled = options.enabled ?? true;
-	let onBack = options.onBack ?? (() => history.back());
+	let onBack = options.onBack ?? (() => goBack('/'));
 	let startX = 0;
 	let startY = 0;
 	let tracking = false;

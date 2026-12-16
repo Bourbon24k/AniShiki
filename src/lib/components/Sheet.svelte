@@ -134,7 +134,7 @@
 		background: var(--elevated-color);
 		border-radius: 22px 22px 0 0;
 		border-top: 1px solid var(--glass-border);
-		box-shadow: 0 -18px 50px rgba(0, 0, 0, 0.45);
+		box-shadow: var(--shadow-pop);
 		padding-bottom: env(safe-area-inset-bottom, 0px);
 		transition: transform 0.3s cubic-bezier(0.2, 0.9, 0.2, 1);
 		animation: rise 0.3s cubic-bezier(0.2, 0.9, 0.2, 1) backwards;
@@ -169,6 +169,14 @@
 		background: var(--gray-btn);
 		opacity: 0.6;
 	}
+	@media (min-width: 769px) {
+		.grip {
+			display: none;
+		}
+		.grip-area {
+			padding-top: 16px;
+		}
+	}
 	.head {
 		display: flex;
 		align-items: center;
@@ -190,6 +198,11 @@
 		background: var(--alt-background-color);
 		color: var(--secondary-text-color);
 		cursor: pointer;
+		transition: background 0.15s ease, color 0.15s ease;
+	}
+	.x:hover {
+		background: var(--control-surface);
+		color: var(--text-color);
 	}
 	.body {
 		flex: 1;

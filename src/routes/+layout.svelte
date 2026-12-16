@@ -14,7 +14,7 @@
 	import InstallBanner from '$lib/components/InstallBanner.svelte';
 	import { syncPushAccount } from '$lib/push';
 	import { initPwa, setAppBadge, showLocalNotification } from '$lib/pwa';
-	import { initShell, swipeBack, rememberScroll, recallScroll, standalone } from '$lib/ios';
+	import { initShell, swipeBack, rememberScroll, recallScroll, standalone, noteNavigation } from '$lib/ios';
 	import { authReady, siteSession } from '$lib/stores/auth';
 	import { touchPresence } from '$lib/sitedata';
 	import {
@@ -35,9 +35,25 @@
 	/** 'forward' | 'back' — куда идём: от этого зависит направление перехода. */
 	let direction = 'forward';
 
+	const TOP_LEVEL_ROUTES = new Set([
+		'/',
+		'/discover',
+		'/search',
+		'/schedule',
+		'/collections',
+		'/bookmarks',
+		'/history',
+		'/friends',
+		'/notifications',
+		'/feed',
+		'/random',
+		'/settings'
+	]);
+
 	$: path = $page.url.pathname;
 	$: isAuthRoute = path === '/login' || path === '/register';
 	$: isPlayer = path.startsWith('/player');
+	$: isTopLevel = TOP_LEVEL_ROUTES.has(path);
 	$: chrome = !isAuthRoute && !isPlayer;
 
 	// Применяем тему на <html>.
@@ -62,6 +78,7 @@
 	});
 
 	afterNavigate(async ({ from, to, type }) => {
+		noteNavigation(from, type);
 		await tick();
 		if (!viewport) return;
 		// Смена только query (фильтры поиска) — не экран, прокрутку не трогаем.
@@ -244,7 +261,7 @@
 
 <div class="app" class:mobile={isMobile} class:standalone={$standalone}>
 	{#if chrome && isMobile}
-		<Header showBack={path !== '/'} />
+		<Header showBack={!isTopLevel} />
 		<SlideMenu />
 	{/if}
 
@@ -256,7 +273,7 @@
 			class="viewport"
 			class:full={!chrome}
 			bind:this={viewport}
-			use:swipeBack={{ enabled: isMobile && chrome && path !== '/' }}
+			use:swipeBack={{ enabled: isMobile && chrome && !isTopLevel }}
 		>
 			{#key path}
 				<div class="screen" class:page-enter={direction === 'forward'} class:page-enter-back={direction === 'back'}>

@@ -1,5 +1,5 @@
 <script>
-	import { mobileMenuOpen, userToken } from '$lib/stores';
+	import { mobileMenuOpen, userToken, notificationCount } from '$lib/stores';
 	import { siteSession, siteProfile } from '$lib/stores/auth';
 	import { page } from '$app/stores';
 	import { slide, fade } from 'svelte/transition';
@@ -8,27 +8,37 @@
 	$: open = $mobileMenuOpen;
 	$: utoken = $userToken;
 	$: site = $siteSession;
-	$: loggedIn = !!utoken || !!site;
+	$: nCount = $notificationCount;
 	$: path = $page.url.pathname;
 
 	const items = [
-		{ href: '/', label: 'Главная', icon: 'home' },
+		{ href: '/', label: 'Главная', icon: 'home', exact: true },
 		{ href: '/discover', label: 'Обзор', icon: 'discover' },
 		{ href: '/search', label: 'Поиск', icon: 'search' },
 		{ href: '/schedule', label: 'Расписание', icon: 'schedule' },
 		{ href: '/collections', label: 'Коллекции', icon: 'collection' },
+		{ href: '/random', label: 'Случайное', icon: 'random' },
 		{ href: '/bookmarks', label: 'Закладки', icon: 'bookmark', auth: true, site: true },
 		{ href: '/history', label: 'История', icon: 'history', auth: true, site: true },
 		{ href: '/friends', label: 'Друзья', icon: 'friends', auth: true, site: true },
+		{ href: '/notifications', label: 'События', icon: 'notification', auth: true, site: true, badge: true },
 		{ href: '/settings', label: 'Настройки', icon: 'settings' }
 	];
 	$: ok = (item) => !item.auth || utoken || (item.site && site);
 	const close = () => mobileMenuOpen.set(false);
+	function isActive(item) {
+		return item.exact ? path === item.href : path.startsWith(item.href);
+	}
+	function onKey(e) {
+		if (open && e.key === 'Escape') close();
+	}
 </script>
 
+<svelte:window on:keydown={onKey} />
+
 {#if open}
-	<div class="backdrop" on:click={close} transition:fade={{ duration: 180 }}></div>
-	<nav class="drawer" transition:slide={{ axis: 'x', duration: 240 }}>
+	<div class="backdrop" on:click={close} role="presentation" transition:fade={{ duration: 180 }}></div>
+	<nav class="drawer" aria-label="Меню" transition:slide={{ axis: 'x', duration: 240 }}>
 		<div class="head">
 			<span class="logo">
 				AniShiki<img class="mark" src="/favicon.svg" alt="" width="32" height="32" />
@@ -43,7 +53,10 @@
 				{:else}
 					<span class="ph"><Icon name="user" /></span>
 				{/if}
-				<span class="name">{utoken.login}</span>
+				<div class="who">
+					<span class="name">{utoken.login}</span>
+					<span class="kind">Anixart</span>
+				</div>
 			</a>
 		{:else if site}
 			<a href={`/u/${site.user.id}`} class="user" on:click={close}>
@@ -52,7 +65,10 @@
 				{:else}
 					<span class="ph"><Icon name="user" /></span>
 				{/if}
-				<span class="name">{$siteProfile?.username || 'Профиль'}</span>
+				<div class="who">
+					<span class="name">{$siteProfile?.username || 'Профиль'}</span>
+					<span class="kind">AniShiki</span>
+				</div>
 			</a>
 		{:else}
 			<a href="/login" class="login" on:click={close}>Войти в аккаунт</a>
@@ -61,8 +77,12 @@
 		<div class="list">
 			{#each items as item}
 				{#if ok(item)}
-					<a href={item.href} class="row" class:active={path === item.href} on:click={close}>
-						<Icon name={item.icon} size={22} /><span>{item.label}</span>
+					<a href={item.href} class="row" class:active={isActive(item)} on:click={close}>
+						<Icon name={item.icon} size={22} />
+						<span class="rlabel">{item.label}</span>
+						{#if item.badge && nCount > 0}
+							<span class="rbadge">{nCount > 99 ? '99+' : nCount}</span>
+						{/if}
 					</a>
 				{/if}
 			{/each}
@@ -159,8 +179,20 @@
 		place-items: center;
 		color: var(--secondary-text-color);
 	}
+	.who {
+		display: flex;
+		flex-direction: column;
+		min-width: 0;
+	}
 	.name {
 		font-weight: 700;
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+	.kind {
+		font-size: 11.5px;
+		color: var(--third-text-color);
 	}
 	.list {
 		padding: 6px 12px 16px;
@@ -175,6 +207,21 @@
 		padding: 13px 14px;
 		border-radius: 12px;
 		color: var(--text-color);
+	}
+	.rlabel {
+		flex: 1;
+	}
+	.rbadge {
+		min-width: 20px;
+		height: 20px;
+		padding: 0 6px;
+		display: grid;
+		place-items: center;
+		border-radius: 10px;
+		background: var(--primary-color);
+		color: #fff;
+		font-size: 11px;
+		font-weight: 700;
 	}
 	.row:active {
 		background: var(--background-color);

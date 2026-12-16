@@ -1,6 +1,7 @@
 <script>
 	import { goto } from '$app/navigation';
 	import Icon from '$lib/components/Icon.svelte';
+	import { clearCatalogCache } from '$lib/catalog';
 	import { supabaseEnabled } from '$lib/supabase';
 	import { siteSignUp } from '$lib/stores/auth';
 	import { showToast } from '$lib/stores';
@@ -8,6 +9,8 @@
 	let username = '';
 	let email = '';
 	let password = '';
+	let passwordConfirm = '';
+	let showPass = false;
 	let loading = false;
 	let errorMsg = '';
 	let done = false;
@@ -21,11 +24,16 @@
 			errorMsg = 'Пароль не короче 6 символов';
 			return;
 		}
+		if (password !== passwordConfirm) {
+			errorMsg = 'Пароли не совпадают';
+			return;
+		}
 		loading = true;
 		errorMsg = '';
 		try {
 			const data = await siteSignUp(email.trim(), password, username.trim());
 			if (data.session) {
+				clearCatalogCache();
 				showToast('Аккаунт создан, добро пожаловать!', 'success');
 				goto('/');
 			} else {
@@ -45,16 +53,16 @@
 <svelte:head><title>Регистрация — AniShiki</title></svelte:head>
 
 <div class="auth">
-	<div class="card glass">
+	<div class="card">
 		<a href="/" class="logo"><img src="/favicon.svg" alt="AniShiki" /></a>
 
 		{#if supabaseEnabled}
 			<h1>Регистрация</h1>
-			<p class="sub">Создайте аккаунт AniShiki — без привязки к Anixart</p>
+			<p class="sub">Списки, оценки, история, коллекции, друзья и совместный просмотр без привязки к Anixart</p>
 
 			{#if done}
 				<div class="note">
-					<Icon name="discover" size={20} />
+					<Icon name="check" size={20} />
 					<p>Мы отправили письмо для подтверждения на <b>{email}</b>. Перейдите по ссылке из письма и войдите.</p>
 				</div>
 				<a class="submit" href="/login">Перейти ко входу</a>
@@ -62,7 +70,7 @@
 				<form on:submit|preventDefault={submit}>
 					<label>
 						<span>Имя пользователя</span>
-						<input type="text" bind:value={username} autocomplete="username" placeholder="ник" />
+						<input type="text" bind:value={username} autocomplete="username" maxlength="32" placeholder="Придумайте ник" />
 					</label>
 					<label>
 						<span>Email</span>
@@ -70,7 +78,29 @@
 					</label>
 					<label>
 						<span>Пароль</span>
-						<input type="password" bind:value={password} autocomplete="new-password" placeholder="не короче 6 символов" />
+						<div class="pw">
+							{#if showPass}
+								<input type="text" bind:value={password} autocomplete="new-password" placeholder="Минимум 6 символов" />
+							{:else}
+								<input type="password" bind:value={password} autocomplete="new-password" placeholder="Минимум 6 символов" />
+							{/if}
+							<button
+								type="button"
+								class="eye"
+								on:click={() => (showPass = !showPass)}
+								aria-label={showPass ? 'Скрыть пароль' : 'Показать пароль'}
+							>
+								<Icon name={showPass ? 'eyeOff' : 'eye'} size={18} />
+							</button>
+						</div>
+					</label>
+					<label>
+						<span>Повторите пароль</span>
+						{#if showPass}
+							<input type="text" bind:value={passwordConfirm} autocomplete="new-password" placeholder="Ещё раз пароль" />
+						{:else}
+							<input type="password" bind:value={passwordConfirm} autocomplete="new-password" placeholder="Ещё раз пароль" />
+						{/if}
 					</label>
 
 					{#if errorMsg}<div class="err">{errorMsg}</div>{/if}
@@ -79,11 +109,6 @@
 						{loading ? 'Создаём…' : 'Создать аккаунт'}
 					</button>
 				</form>
-
-				<p class="hint">
-					Аккаунт AniShiki даёт профиль и совместный просмотр. Для закладок/истории Anixart нужен
-					аккаунт Anixart — <a href="/login">войти в него</a>.
-				</p>
 			{/if}
 		{:else}
 			<h1>Регистрация</h1>
@@ -108,7 +133,11 @@
 			</div>
 		{/if}
 
-		<a class="alt" href="/login">У меня уже есть аккаунт — войти</a>
+		{#if !done}
+			<p class="foot">
+				Уже есть аккаунт AniShiki или Anixart? <a href="/login">Войти</a>
+			</p>
+		{/if}
 		<a class="skip" href="/">Продолжить без входа <Icon name="chevronRight" size={16} /></a>
 	</div>
 </div>
@@ -119,7 +148,7 @@
 		min-height: 100dvh;
 		display: grid;
 		place-items: center;
-		padding: 24px;
+		padding: 24px 16px;
 		background:
 			radial-gradient(ellipse at top, color-mix(in srgb, var(--primary-color) 18%, transparent), transparent 60%),
 			var(--background-color);
@@ -127,10 +156,13 @@
 	.card {
 		width: 100%;
 		max-width: 440px;
-		padding: 40px 32px;
+		padding: 36px 30px;
 		border-radius: 24px;
 		text-align: center;
-		animation: fadeInUp 0.4s ease;
+		background: var(--surface-popover);
+		border: 1px solid var(--glass-border);
+		box-shadow: var(--shadow-pop);
+		animation: fadeInUp 0.36s ease backwards;
 	}
 	.logo {
 		width: 60px;
@@ -139,7 +171,7 @@
 		overflow: hidden;
 		display: grid;
 		place-items: center;
-		margin: 0 auto 20px;
+		margin: 0 auto 18px;
 		box-shadow: 0 8px 24px var(--primary-glow);
 	}
 	.logo img {
@@ -152,7 +184,9 @@
 	}
 	.sub {
 		color: var(--secondary-text-color);
-		margin: 8px 0 24px;
+		font-size: 13.5px;
+		line-height: 1.45;
+		margin: 8px 0 22px;
 	}
 	.note {
 		display: flex;
@@ -199,9 +233,9 @@
 	form {
 		display: flex;
 		flex-direction: column;
-		gap: 16px;
+		gap: 14px;
 		text-align: left;
-		margin-bottom: 8px;
+		margin-bottom: 4px;
 	}
 	label span {
 		display: block;
@@ -210,6 +244,11 @@
 		color: var(--secondary-text-color);
 		margin-bottom: 6px;
 	}
+	.pw {
+		position: relative;
+		display: flex;
+		align-items: center;
+	}
 	input {
 		width: 100%;
 		padding: 13px 16px;
@@ -217,12 +256,33 @@
 		border: 1px solid var(--glass-border);
 		background: var(--background-color);
 		color: var(--text-color);
-		font-size: 15px;
+		font-size: 16px;
 		outline: none;
 		transition: border-color 0.2s ease;
 	}
+	.pw input {
+		padding-right: 46px;
+	}
 	input:focus {
 		border-color: var(--primary-color);
+	}
+	.eye {
+		position: absolute;
+		right: 6px;
+		width: 36px;
+		height: 36px;
+		display: grid;
+		place-items: center;
+		border: none;
+		border-radius: 9px;
+		background: transparent;
+		color: var(--secondary-text-color);
+		cursor: pointer;
+		transition: color 0.15s ease, background 0.15s ease;
+	}
+	.eye:hover {
+		color: var(--text-color);
+		background: var(--control-surface);
 	}
 	.err {
 		color: #fff;
@@ -238,16 +298,7 @@
 	}
 	.btn:disabled {
 		opacity: 0.6;
-	}
-	.hint {
-		margin-top: 16px;
-		font-size: 13px;
-		line-height: 1.5;
-		color: var(--secondary-text-color);
-	}
-	.hint a {
-		color: var(--primary-color);
-		font-weight: 600;
+		cursor: default;
 	}
 	.submit {
 		display: block;
@@ -258,11 +309,20 @@
 		font-weight: 700;
 		font-size: 15px;
 		box-shadow: 0 8px 24px var(--primary-glow);
+		transition: filter 0.16s ease, transform 0.12s ease;
 	}
-	.alt {
-		display: block;
-		margin-top: 16px;
+	.submit:hover:not(:disabled) {
+		filter: brightness(1.07);
+	}
+	.submit:active:not(:disabled) {
+		transform: scale(0.99);
+	}
+	.foot {
+		margin-top: 20px;
 		font-size: 14px;
+		color: var(--secondary-text-color);
+	}
+	.foot a {
 		color: var(--primary-color);
 		font-weight: 600;
 	}
@@ -270,8 +330,18 @@
 		display: inline-flex;
 		align-items: center;
 		gap: 4px;
-		margin-top: 16px;
-		font-size: 13px;
-		color: var(--third-text-color);
+		margin-top: 14px;
+		font-size: 13.5px;
+		font-weight: 500;
+		color: var(--secondary-text-color);
+		transition: color 0.15s ease;
+	}
+	.skip:hover {
+		color: var(--text-color);
+	}
+	@media (max-width: 480px) {
+		.card {
+			padding: 28px 20px;
+		}
 	}
 </style>

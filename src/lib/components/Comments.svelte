@@ -275,7 +275,7 @@
 			id="comment-input"
 			bind:value={text}
 			maxlength={MAX_LENGTH}
-			placeholder={$userToken ? 'Что думаете?' : 'Войдите в аккаунт Anixart, чтобы комментировать'}
+			placeholder={$userToken ? 'Что думаете?' : 'Войдите в аккаунт, чтобы комментировать'}
 			disabled={!$userToken}
 			rows="3"
 		></textarea>
@@ -285,9 +285,13 @@
 				<span>Спойлер</span>
 			</label>
 			<span class="counter" class:warn={text.length > MAX_LENGTH - 100}>{text.length}/{MAX_LENGTH}</span>
-			<button class="send" on:click={send} disabled={!$userToken || sending || !text.trim()}>
-				{sending ? 'Отправка…' : 'Отправить'}
-			</button>
+			{#if $userToken}
+				<button class="send" on:click={send} disabled={sending || !text.trim()}>
+					{sending ? 'Отправка…' : 'Отправить'}
+				</button>
+			{:else}
+				<a class="send" href="/login">Войти</a>
+			{/if}
 		</div>
 	</div>
 

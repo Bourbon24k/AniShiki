@@ -1,7 +1,8 @@
 <script>
 	import { page } from '$app/stores';
 	import { getApi } from '$lib/api';
-	import { thumb, dedupeById } from '$lib/utils';
+	import { thumb, dedupeById, fmtCount } from '$lib/utils';
+	import { goBack } from '$lib/ios';
 	import AnimeCard from '$lib/components/AnimeCard.svelte';
 	import Spinner from '$lib/components/Spinner.svelte';
 	import Icon from '$lib/components/Icon.svelte';
@@ -73,10 +74,10 @@
 		{#if franchise?.image}<img class="bg" src={thumb(franchise.image, { w: 720, q: 50 })} alt="" referrerpolicy="no-referrer" decoding="async" />{/if}
 		<div class="grad"></div>
 		<div class="hero-content">
-			<button class="back" on:click={() => history.back()}><Icon name="back" size={18} /> Назад</button>
+			<button class="back" on:click={() => goBack('/')}><Icon name="back" size={18} /> Назад</button>
 			<span class="eyebrow">Франшиза</span>
 			<h1>{franchise?.name_ru || franchise?.name || 'Франшиза'}</h1>
-			{#if franchise?.release_count}<p class="cnt">{franchise.release_count} тайтлов</p>{/if}
+			{#if franchise?.release_count}<p class="cnt">{fmtCount(franchise.release_count, ['тайтл', 'тайтла', 'тайтлов'])}</p>{/if}
 			{#if franchise?.description}<p class="desc">{franchise.description}</p>{/if}
 		</div>
 	</div>
@@ -87,7 +88,7 @@
 		{:else if releases.length === 0}
 			<p class="empty">Нет тайтлов</p>
 		{:else}
-			<div class="grid">{#each releases as r (r.id)}<AnimeCard anime={r} type="grid" />{/each}</div>
+			<div class="grid">{#each releases as r (r.id)}<AnimeCard anime={r} />{/each}</div>
 			{#if loadingMore}<Spinner size={28} />{/if}
 		{/if}
 	</div>
@@ -182,6 +183,9 @@
 		color: var(--secondary-text-color);
 	}
 	@media (max-width: 768px) {
+		.back {
+			display: none;
+		}
 		.inner {
 			padding: 20px 12px 40px;
 		}

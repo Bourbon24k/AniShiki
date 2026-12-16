@@ -143,11 +143,7 @@
 	{/if}
 
 	{#if picksLoading}
-		{#each Array(2) as _}
-			<div class="row-sk">
-				<Skeleton h="24px" w="200px" radius="8px" />
-			</div>
-		{/each}
+		<ReleaseRow title="Подбираем для вас" loading={true} />
 	{:else}
 		{#each picks as row (row.id)}
 			<ReleaseRow title={row.title} subtitle={row.subtitle} items={row.items} href={row.href} />
@@ -206,7 +202,9 @@
 		display: flex;
 		gap: 8px;
 		overflow-x: auto;
-		padding-bottom: 22px;
+		padding: 0 24px 22px 0;
+		-webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent 100%);
+		mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent 100%);
 	}
 	.gchip {
 		white-space: nowrap;
@@ -217,13 +215,11 @@
 		color: var(--secondary-text-color);
 		font-size: 13.5px;
 		font-weight: 600;
+		transition: border-color 0.16s ease, color 0.16s ease, background 0.16s ease;
 	}
 	.gchip:hover {
 		border-color: var(--primary-color);
 		color: var(--primary-color);
-	}
-	.row-sk {
-		margin-bottom: 34px;
 	}
 	.row-head {
 		display: flex;
@@ -243,6 +239,10 @@
 		font-size: 13px;
 		font-weight: 600;
 		color: var(--secondary-text-color);
+		transition: color 0.16s ease;
+	}
+	.all:hover {
+		color: var(--primary-color);
 	}
 	.collections {
 		margin-bottom: 34px;

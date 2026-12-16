@@ -1,4 +1,6 @@
 <script>
+	import { onMount, onDestroy, tick } from 'svelte';
+	import { dedupeById } from '$lib/utils';
 	import AnimeCard from './AnimeCard.svelte';
 	import Skeleton from './Skeleton.svelte';
 	import Icon from './Icon.svelte';
@@ -11,26 +13,33 @@
 	export let subtitle = null;
 
 	let scroller;
+	let canPrev = false;
+	let canNext = false;
+	let ro;
+
+	function syncNav() {
+		if (!scroller) return;
+		canPrev = scroller.scrollLeft > 4;
+		canNext = scroller.scrollLeft + scroller.clientWidth < scroller.scrollWidth - 4;
+	}
+
 	function scrollBy(dir) {
 		scroller?.scrollBy({ left: dir * scroller.clientWidth * 0.85, behavior: 'smooth' });
 	}
 
-	/**
-	 * Один и тот же тайтл в ряду встречается: API отдаёт дубли, а страницы
-	 * дозагрузки иногда повторяют элемент на стыке. Ключ по id при этом падал
-	 * с each_key_duplicate и рушил отрисовку всей страницы, а не одного ряда.
-	 */
-	$: unique = dedupe(items);
-
-	function dedupe(list) {
-		const seen = new Set();
-		return (list || []).filter((item) => {
-			const key = item?.id;
-			if (key == null || seen.has(key)) return key == null;
-			seen.add(key);
-			return true;
-		});
+	$: unique = dedupeById(items);
+	$: if (scroller && (unique || loading)) {
+		tick().then(syncNav);
 	}
+
+	onMount(() => {
+		syncNav();
+		if (scroller && typeof ResizeObserver !== 'undefined') {
+			ro = new ResizeObserver(syncNav);
+			ro.observe(scroller);
+		}
+	});
+	onDestroy(() => ro?.disconnect());
 </script>
 
 <section class="row">
@@ -42,21 +51,25 @@
 			</div>
 			<div class="actions">
 				{#if href}<a class="all" {href}>Все <Icon name="chevronRight" size={16} /></a>{/if}
-				<button class="nav" on:click={() => scrollBy(-1)} aria-label="Назад"><Icon name="back" size={18} /></button>
-				<button class="nav" on:click={() => scrollBy(1)} aria-label="Вперёд"><Icon name="chevronRight" size={18} /></button>
+				<button class="nav" on:click={() => scrollBy(-1)} disabled={!canPrev} aria-label="Назад"><Icon name="back" size={18} /></button>
+				<button class="nav" on:click={() => scrollBy(1)} disabled={!canNext} aria-label="Вперёд"><Icon name="chevronRight" size={18} /></button>
 			</div>
 		</header>
 	{/if}
 
-	<div class="scroller no-scrollbar" bind:this={scroller}>
+	<div class="scroller no-scrollbar" bind:this={scroller} on:scroll={syncNav}>
 		{#if loading}
 			{#each Array(8) as _}
-				<div class="cell"><Skeleton aspect="2/3" radius="16px" /></div>
+				<div class="cell sk-cell">
+					<Skeleton aspect="2/3" radius="16px" />
+					<Skeleton h="13px" w="84%" radius="6px" />
+					<Skeleton h="11px" w="52%" radius="6px" />
+				</div>
 			{/each}
 		{:else}
 			{#each unique as anime, i (anime.id)}
 				<div class="cell">
-					<AnimeCard {anime} type="grid" index={numbered ? i : null} />
+					<AnimeCard {anime} index={numbered ? i : null} />
 				</div>
 			{/each}
 		{/if}
@@ -119,10 +132,20 @@
 		color: var(--text-color);
 		border-radius: 10px;
 		cursor: pointer;
-		transition: background 0.2s ease;
+		transition: background 0.2s ease, opacity 0.2s ease, border-color 0.2s ease;
 	}
-	.nav:hover {
+	.nav:hover:not(:disabled) {
 		background: var(--elevated-color);
+		border-color: var(--control-border);
+	}
+	.nav:disabled {
+		opacity: 0.32;
+		cursor: default;
+	}
+	.sk-cell {
+		display: flex;
+		flex-direction: column;
+		gap: 7px;
 	}
 	.scroller {
 		display: grid;

@@ -39,13 +39,15 @@
 	];
 
 	function isActive(p) {
-		return p === '/' ? path === '/' : path.startsWith(p);
+		if (p === '/') return path === '/';
+		if (p === '/login') return path === '/login' || path === '/register';
+		return path.startsWith(p);
 	}
 </script>
 
 <aside class="slot unselectable">
 	<div class="rail">
-		<a href="/" class="row logo" title="AniShiki">
+		<a href="/" class="row logo" aria-label="AniShiki">
 			<span class="ico"><img src="/favicon.svg" alt="" /></span>
 			<span class="label brand">AniShiki</span>
 		</a>
@@ -55,7 +57,7 @@
 		<nav class="group">
 			{#each topItems as item}
 				{#if ok(item)}
-					<a href={item.path} class="row item" class:active={isActive(item.path)} title={item.label}>
+					<a href={item.path} class="row item" class:active={isActive(item.path)} aria-label={item.label}>
 						<span class="ico"><Icon name={item.icon} size={22} /></span>
 						<span class="label">{item.label}</span>
 					</a>
@@ -67,7 +69,7 @@
 			{#each bottomItems as item}
 				<!-- Профиль всегда стоит непосредственно перед настройками. -->
 				{#if item.path === '/settings'}
-					<a href={accountHref} class="row item account" class:active={isActive(accountHref)} title={accountName}>
+					<a href={accountHref} class="row item account" class:active={isActive(accountHref)} aria-label={accountName}>
 						<span class="ico">
 							<span class="avatar">
 								{#if accountAvatar}
@@ -81,7 +83,7 @@
 					</a>
 				{/if}
 				{#if ok(item)}
-					<a href={item.path} class="row item" class:active={isActive(item.path)} title={item.label}>
+					<a href={item.path} class="row item" class:active={isActive(item.path)} aria-label={item.label}>
 						<span class="ico">
 							<Icon name={item.icon} size={22} />
 							{#if item.badge && nCount > 0}
@@ -129,7 +131,7 @@
 	.rail:hover,
 	.rail:focus-within {
 		width: 232px;
-		box-shadow: 18px 0 44px rgba(0, 0, 0, 0.45);
+		box-shadow: var(--shadow-pop);
 	}
 
 	.group {
@@ -241,5 +243,10 @@
 		background: var(--primary-color);
 		border-radius: 9px;
 		border: 2px solid var(--alt-background-color);
+	}
+	.item.active .badge {
+		background: #fff;
+		color: var(--primary-color);
+		border-color: var(--primary-color);
 	}
 </style>

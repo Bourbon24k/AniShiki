@@ -1,6 +1,7 @@
 <script>
 	import { goto } from '$app/navigation';
 	import { getApi, reinitApi, setApiToken } from '$lib/api';
+	import { clearCatalogCache } from '$lib/catalog';
 	import { userToken, notificationCount, showToast } from '$lib/stores';
 	import { supabaseEnabled } from '$lib/supabase';
 	import { siteSignIn } from '$lib/stores/auth';
@@ -11,6 +12,7 @@
 	let password = '';
 	let email = '';
 	let sitePassword = '';
+	let showPass = false;
 	let loading = false;
 	let errorMsg = '';
 
@@ -25,6 +27,7 @@
 		errorMsg = '';
 		try {
 			await siteSignIn(email.trim(), sitePassword);
+			clearCatalogCache();
 			showToast('Вы вошли в аккаунт AniShiki', 'success');
 			goto('/');
 		} catch (e) {
@@ -53,6 +56,7 @@
 				userToken.set(tok);
 				setApiToken(tok);
 				reinitApi();
+				clearCatalogCache();
 				getApi()
 					.notification?.countNotifications()
 					.then((r) => notificationCount.set(r?.count ?? 0))
@@ -73,15 +77,31 @@
 <svelte:head><title>Вход — AniShiki</title></svelte:head>
 
 <div class="auth">
-	<div class="card glass">
+	<div class="card">
 		<a href="/" class="logo"><img src="/favicon.svg" alt="AniShiki" /></a>
 		<h1>С возвращением</h1>
-		<p class="sub">{tab === 'site' ? 'Войдите в аккаунт AniShiki' : 'Войдите в аккаунт Anixart'}</p>
+		<p class="sub">
+			{tab === 'site'
+				? 'Независимый аккаунт со списками, друзьями и совместным просмотром'
+				: 'Синхронизация со списками, оценками и профилем Anixart'}
+		</p>
 
 		{#if supabaseEnabled}
-			<div class="tabs">
-				<button class:active={tab === 'anixart'} on:click={() => { tab = 'anixart'; errorMsg = ''; }}>Anixart</button>
-				<button class:active={tab === 'site'} on:click={() => { tab = 'site'; errorMsg = ''; }}>Аккаунт сайта</button>
+			<div class="tabs" role="tablist">
+				<button
+					type="button"
+					role="tab"
+					aria-selected={tab === 'anixart'}
+					class:active={tab === 'anixart'}
+					on:click={() => { tab = 'anixart'; errorMsg = ''; }}
+				>Anixart</button>
+				<button
+					type="button"
+					role="tab"
+					aria-selected={tab === 'site'}
+					class:active={tab === 'site'}
+					on:click={() => { tab = 'site'; errorMsg = ''; }}
+				>AniShiki</button>
 			</div>
 		{/if}
 
@@ -89,11 +109,25 @@
 			<form on:submit|preventDefault={submit}>
 				<label>
 					<span>Логин или email</span>
-					<input type="text" bind:value={login} autocomplete="username" placeholder="ваш логин" />
+					<input type="text" bind:value={login} autocomplete="username" placeholder="Ваш логин" />
 				</label>
 				<label>
 					<span>Пароль</span>
-					<input type="password" bind:value={password} autocomplete="current-password" placeholder="••••••••" />
+					<div class="pw">
+						{#if showPass}
+							<input type="text" bind:value={password} autocomplete="current-password" placeholder="••••••••" />
+						{:else}
+							<input type="password" bind:value={password} autocomplete="current-password" placeholder="••••••••" />
+						{/if}
+						<button
+							type="button"
+							class="eye"
+							on:click={() => (showPass = !showPass)}
+							aria-label={showPass ? 'Скрыть пароль' : 'Показать пароль'}
+						>
+							<Icon name={showPass ? 'eyeOff' : 'eye'} size={18} />
+						</button>
+					</div>
 				</label>
 
 				{#if errorMsg}<div class="err">{errorMsg}</div>{/if}
@@ -110,7 +144,21 @@
 				</label>
 				<label>
 					<span>Пароль</span>
-					<input type="password" bind:value={sitePassword} autocomplete="current-password" placeholder="••••••••" />
+					<div class="pw">
+						{#if showPass}
+							<input type="text" bind:value={sitePassword} autocomplete="current-password" placeholder="••••••••" />
+						{:else}
+							<input type="password" bind:value={sitePassword} autocomplete="current-password" placeholder="••••••••" />
+						{/if}
+						<button
+							type="button"
+							class="eye"
+							on:click={() => (showPass = !showPass)}
+							aria-label={showPass ? 'Скрыть пароль' : 'Показать пароль'}
+						>
+							<Icon name={showPass ? 'eyeOff' : 'eye'} size={18} />
+						</button>
+					</div>
 				</label>
 
 				{#if errorMsg}<div class="err">{errorMsg}</div>{/if}
@@ -134,7 +182,7 @@
 		min-height: 100dvh;
 		display: grid;
 		place-items: center;
-		padding: 24px;
+		padding: 24px 16px;
 		background:
 			radial-gradient(ellipse at top, color-mix(in srgb, var(--primary-color) 18%, transparent), transparent 60%),
 			var(--background-color);
@@ -142,10 +190,13 @@
 	.card {
 		width: 100%;
 		max-width: 420px;
-		padding: 40px 32px;
+		padding: 36px 30px;
 		border-radius: 24px;
 		text-align: center;
-		animation: fadeInUp 0.4s ease;
+		background: var(--surface-popover);
+		border: 1px solid var(--glass-border);
+		box-shadow: var(--shadow-pop);
+		animation: fadeInUp 0.36s ease backwards;
 	}
 	.logo {
 		width: 60px;
@@ -154,7 +205,7 @@
 		overflow: hidden;
 		display: grid;
 		place-items: center;
-		margin: 0 auto 20px;
+		margin: 0 auto 18px;
 		box-shadow: 0 8px 24px var(--primary-glow);
 	}
 	.logo img {
@@ -167,6 +218,8 @@
 	}
 	.sub {
 		color: var(--secondary-text-color);
+		font-size: 13.5px;
+		line-height: 1.45;
 		margin: 8px 0 20px;
 	}
 	.tabs {
@@ -174,7 +227,7 @@
 		gap: 6px;
 		padding: 4px;
 		margin-bottom: 22px;
-		background: var(--background-color);
+		background: var(--alt-background-color);
 		border: 1px solid var(--glass-border);
 		border-radius: 12px;
 	}
@@ -188,6 +241,10 @@
 		cursor: pointer;
 		font-size: 13.5px;
 		font-weight: 600;
+		transition: background 0.16s ease, color 0.16s ease;
+	}
+	.tabs button:hover:not(.active) {
+		color: var(--text-color);
 	}
 	.tabs button.active {
 		background: var(--primary-color);
@@ -206,6 +263,11 @@
 		color: var(--secondary-text-color);
 		margin-bottom: 6px;
 	}
+	.pw {
+		position: relative;
+		display: flex;
+		align-items: center;
+	}
 	input {
 		width: 100%;
 		padding: 13px 16px;
@@ -213,12 +275,33 @@
 		border: 1px solid var(--glass-border);
 		background: var(--background-color);
 		color: var(--text-color);
-		font-size: 15px;
+		font-size: 16px;
 		outline: none;
 		transition: border-color 0.2s ease;
 	}
+	.pw input {
+		padding-right: 46px;
+	}
 	input:focus {
 		border-color: var(--primary-color);
+	}
+	.eye {
+		position: absolute;
+		right: 6px;
+		width: 36px;
+		height: 36px;
+		display: grid;
+		place-items: center;
+		border: none;
+		border-radius: 9px;
+		background: transparent;
+		color: var(--secondary-text-color);
+		cursor: pointer;
+		transition: color 0.15s ease, background 0.15s ease;
+	}
+	.eye:hover {
+		color: var(--text-color);
+		background: var(--control-surface);
 	}
 	.err {
 		color: #fff;
@@ -237,9 +320,17 @@
 		font-size: 15px;
 		cursor: pointer;
 		box-shadow: 0 8px 24px var(--primary-glow);
+		transition: filter 0.16s ease, transform 0.12s ease;
+	}
+	.submit:hover:not(:disabled) {
+		filter: brightness(1.07);
+	}
+	.submit:active:not(:disabled) {
+		transform: scale(0.99);
 	}
 	.submit:disabled {
 		opacity: 0.6;
+		cursor: default;
 	}
 	.foot {
 		margin-top: 22px;
@@ -255,7 +346,17 @@
 		align-items: center;
 		gap: 4px;
 		margin-top: 14px;
-		font-size: 13px;
-		color: var(--third-text-color);
+		font-size: 13.5px;
+		font-weight: 500;
+		color: var(--secondary-text-color);
+		transition: color 0.15s ease;
+	}
+	.skip:hover {
+		color: var(--text-color);
+	}
+	@media (max-width: 480px) {
+		.card {
+			padding: 28px 20px;
+		}
 	}
 </style>

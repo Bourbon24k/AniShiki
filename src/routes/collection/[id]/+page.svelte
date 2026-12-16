@@ -2,7 +2,8 @@
 	import { page } from '$app/stores';
 	import { getApi } from '$lib/api';
 	import { userToken, showToast } from '$lib/stores';
-	import { thumb, dedupeById } from '$lib/utils';
+	import { thumb, dedupeById, fmtCount } from '$lib/utils';
+	import { goBack } from '$lib/ios';
 	import AnimeCard from '$lib/components/AnimeCard.svelte';
 	import Spinner from '$lib/components/Spinner.svelte';
 	import Icon from '$lib/components/Icon.svelte';
@@ -93,7 +94,7 @@
 			{#if collection.image}<img class="bg" src={thumb(collection.image, { w: 720, q: 50 })} alt="" referrerpolicy="no-referrer" decoding="async" />{/if}
 			<div class="hero-grad"></div>
 			<div class="hero-content">
-				<button class="back" on:click={() => history.back()}><Icon name="back" size={18} /> Назад</button>
+				<button class="back" on:click={() => goBack('/collections')}><Icon name="back" size={18} /> Назад</button>
 				<h1>{collection.title}</h1>
 				<div class="meta">
 					{#if collection.creator?.id}
@@ -102,7 +103,7 @@
 							{collection.creator?.login || ''}
 						</a>
 					{/if}
-					<span>{collection.release_count ?? releases.length} релизов</span>
+					<span>{fmtCount(collection.release_count ?? releases.length, ['релиз', 'релиза', 'релизов'])}</span>
 					<span><Icon name="bookmark" size={13} /> {collection.favorites_count ?? 0}</span>
 				</div>
 				{#if collection.description}<p class="desc">{collection.description}</p>{/if}
@@ -115,7 +116,7 @@
 
 		<div class="grid-wrap">
 			<div class="grid">
-				{#each releases as r (r.id)}<AnimeCard anime={r} type="grid" />{/each}
+				{#each releases as r (r.id)}<AnimeCard anime={r} />{/each}
 			</div>
 			{#if loadingMore}<Spinner size={28} />{/if}
 		</div>
@@ -243,6 +244,9 @@
 		padding: 80px;
 	}
 	@media (max-width: 768px) {
+		.back {
+			display: none;
+		}
 		.grid-wrap {
 			padding: 20px 12px 40px;
 		}

@@ -3,7 +3,8 @@
 	import { page } from '$app/stores';
 	import { getApi } from '$lib/api';
 	import { userToken, showToast } from '$lib/stores';
-	import { siteSession } from '$lib/stores/auth';
+	import { authReady, siteSession } from '$lib/stores/auth';
+	import { goBack } from '$lib/ios';
 	import {
 		isFavorite as siteIsFav,
 		addFavorite as siteAddFav,
@@ -19,7 +20,9 @@
 		getStatusInfo,
 		parseGenres,
 		returnSoonText,
-		thumb
+		thumb,
+		dedupeById,
+		fmtCount
 	} from '$lib/utils';
 	import Icon from '$lib/components/Icon.svelte';
 	import Spinner from '$lib/components/Spinner.svelte';
@@ -41,8 +44,12 @@
 	let isFavorite = false;
 	let listStatus = 0;
 	let myVote = 0;
+	let hoverStar = 0;
 	let descExpanded = false;
 	let resume = null; // { sec, ep } — сохранённая позиция просмотра
+	let brokenBanners = {};
+	let loadGen = 0;
+	let siteSyncedFor = null;
 
 	function fmtTime(s) {
 		s = Math.floor(s || 0);
@@ -113,7 +120,10 @@
 	}
 
 	$: status = getStatusInfo(release?.status);
+	$: epStr = returnEpisodeString(release);
 	$: genres = parseGenres(release?.genres, 12);
+	$: descLong =
+		(release?.description?.length || 0) > 320 || (release?.description?.split('\n').length || 0) > 4;
 	// screenshot_images содержит готовые URL; screenshots — только id-файлов (без URL).
 	$: screenshots = release?.screenshot_images?.length
 		? release.screenshot_images
@@ -136,13 +146,25 @@
 	$: listTotal = listStats.reduce((a, s) => a + (s.value || 0), 0) || 1;
 
 	async function load(id) {
+		const gen = ++loadGen;
 		loading = true;
 		error = '';
 		release = null;
+		related = [];
+		recommended = [];
+		resume = null;
+		descExpanded = false;
+		trailerId = null;
+		videoCategory = null;
+		lbOpen = false;
+		brokenBanners = {};
+		hoverStar = 0;
+		siteSyncedFor = null;
 		const api = getApi();
 		if (!api) return;
 		try {
 			const data = await api.release.info(id, true);
+			if (gen !== loadGen) return;
 			release = data?.release;
 			if (!release) {
 				error = 'Релиз не найден';
@@ -157,33 +179,69 @@
 				if (local?.sec > 5) resume = { sec: local.sec, ep: local.ep };
 			} catch {}
 			if (!$userToken && $siteSession) {
-				try {
-					const h = await siteHistoryEntry(release.id);
-					if (h?.seconds > 5) resume = { sec: h.seconds, ep: h.episode_position };
-				} catch {}
-			}
-			// Для аккаунта сайта (без Anixart) — избранное/список/оценка из Supabase
-			if (!$userToken && $siteSession) {
-				[isFavorite, listStatus, myVote] = await Promise.all([
-					siteIsFav(release.id),
-					siteGetListStatus(release.id),
-					siteGetRating(release.id)
-				]);
+				await syncSiteUserState(release.id, gen);
 			}
 			// Связанное и рекомендации приходят прямо в release.info (надёжнее отдельных запросов).
-			related = release.related_releases || [];
-			recommended = release.recommended_releases || [];
+			related = dedupeById(release.related_releases || []);
+			recommended = dedupeById(release.recommended_releases || []);
 			if (!related.length) {
 				api.release
 					.getRelatedReleases(id, 0)
-					.then((r) => (related = r?.content || []))
+					.then((r) => {
+						if (gen === loadGen) related = dedupeById(r?.content || []);
+					})
 					.catch(() => {});
 			}
 		} catch (e) {
 			console.error(e);
-			error = 'Ошибка загрузки релиза';
+			if (gen === loadGen) error = 'Ошибка загрузки релиза';
 		} finally {
-			loading = false;
+			if (gen === loadGen) loading = false;
+		}
+	}
+
+	async function syncSiteUserState(id, gen = loadGen) {
+		const uid = $siteSession?.user?.id;
+		const key = `${id}:${uid}`;
+		if (!uid || siteSyncedFor === key) return;
+		siteSyncedFor = key;
+		try {
+			const [fav, st, voteVal, hist] = await Promise.all([
+				siteIsFav(id),
+				siteGetListStatus(id),
+				siteGetRating(id),
+				siteHistoryEntry(id).catch(() => null)
+			]);
+			if (gen !== loadGen || release?.id !== id) return;
+			isFavorite = fav;
+			listStatus = st;
+			myVote = voteVal;
+			if (hist?.seconds > 5) resume = { sec: hist.seconds, ep: hist.episode_position };
+		} catch {}
+	}
+
+	// На прямом открытии страницы сессия AniShiki доезжает чуть позже release.info.
+	$: if ($authReady && !$userToken && $siteSession && release?.id) {
+		syncSiteUserState(release.id);
+	}
+
+	async function shareRelease() {
+		if (!release) return;
+		const url = typeof location !== 'undefined' ? location.href : '';
+		const title = release.title_ru || release.title_original || 'AniShiki';
+		try {
+			if (navigator.share) {
+				await navigator.share({ title, url });
+				return;
+			}
+			if (navigator.clipboard?.writeText) {
+				await navigator.clipboard.writeText(url);
+				showToast('Ссылка на релиз скопирована', 'success');
+				return;
+			}
+			showToast('Не удалось поделиться ссылкой', 'error');
+		} catch (e) {
+			if (e?.name !== 'AbortError') showToast('Не удалось поделиться ссылкой', 'error');
 		}
 	}
 
@@ -273,7 +331,7 @@
 		</div>
 
 		<div class="container">
-			<button class="back-btn" on:click={() => history.back()}><Icon name="back" size={18} /> Назад</button>
+			<button class="back-btn" on:click={() => goBack('/')}><Icon name="back" size={18} /> Назад</button>
 
 			<div class="head">
 				<div class="poster">
@@ -289,10 +347,10 @@
 
 					<div class="badges">
 						{#if release.grade}
-							<span class="grade"><Icon name="star" size={15} fill="#ffc107" />{release.grade.toFixed(1)}</span>
+							<span class="grade"><Icon name="star" size={15} fill="var(--star-color)" />{release.grade.toFixed(1)}</span>
 						{/if}
 						<span class="badge">{getAgeRate(release.age_rating)}</span>
-						<span class="badge">{returnEpisodeString(release)} эп.</span>
+						{#if epStr !== '?'}<span class="badge">{epStr} эп.</span>{/if}
 						{#if release.category?.name}<span class="badge">{release.category.name}</span>{/if}
 						{#if release.season != null && release.year}
 							<span class="badge">{returnSoonText(release)}</span>
@@ -315,33 +373,52 @@
 							<a class="btn primary" href={`/player/${release.id}`}><Icon name="play" size={20} /> Смотреть</a>
 						{/if}
 						{#if $userToken || $siteSession}<BookmarkButton releaseId={release.id} {release} bind:status={listStatus} />{/if}
-						<button class="icon-btn" class:fav={isFavorite} on:click={toggleFavorite} aria-label="В избранное">
-							<Icon name={isFavorite ? 'bookmark' : 'bookmarkAdd'} size={20} />
+						<button
+							class="icon-btn"
+							class:fav={isFavorite}
+							on:click={toggleFavorite}
+							aria-label={isFavorite ? 'Убрать из избранного' : 'В избранное'}
+							title={isFavorite ? 'Убрать из избранного' : 'В избранное'}
+						>
+							<Icon name={isFavorite ? 'heart' : 'heartOutline'} size={20} />
 						</button>
 						{#if !$userToken && $siteSession}
 							<CollectionPicker {release} />
 						{/if}
+						<button class="icon-btn" on:click={shareRelease} aria-label="Поделиться" title="Поделиться">
+							<Icon name="share" size={19} />
+						</button>
 					</div>
 
 					<div class="rate">
-						<span class="rate-label">Ваша оценка:</span>
-						<div class="stars">
+						<span class="rate-label">
+							{myVote ? `Ваша оценка: ${myVote}/5` : 'Ваша оценка:'}
+						</span>
+						<!-- svelte-ignore a11y-no-static-element-interactions -->
+						<div class="stars" on:pointerleave={() => (hoverStar = 0)}>
 							{#each [1, 2, 3, 4, 5] as s}
-								<button class="star" class:on={s <= myVote} on:click={() => vote(s)} aria-label={`${s} звёзд`}>
-									<Icon name="star" size={22} fill={s <= myVote ? '#ffc107' : 'currentColor'} />
+								{@const lit = s <= (hoverStar || myVote)}
+								<button
+									class="star"
+									class:on={lit}
+									on:pointerenter={() => (hoverStar = s)}
+									on:click={() => vote(s)}
+									aria-label={`Оценить на ${s} из 5`}
+								>
+									<Icon name="star" size={22} fill={lit ? 'var(--star-color)' : 'currentColor'} />
 								</button>
 							{/each}
 						</div>
-						{#if release.vote_count}<span class="votes">{release.vote_count} оценок</span>{/if}
+						{#if release.vote_count}<span class="votes">{fmtCount(release.vote_count, ['оценка', 'оценки', 'оценок'])}</span>{/if}
 					</div>
 				</div>
 			</div>
 
 			{#if release.description}
-				<div class="desc" class:expanded={descExpanded}>
+				<div class="desc" class:clamped={descLong && !descExpanded} class:expanded={descExpanded}>
 					<p>{release.description}</p>
 				</div>
-				{#if release.description.length > 320}
+				{#if descLong}
 					<button class="more-desc" on:click={() => (descExpanded = !descExpanded)}>
 						{descExpanded ? 'Свернуть' : 'Читать далее'}
 					</button>
@@ -391,9 +468,17 @@
 				<section class="media">
 					<h2>Трейлеры и видео</h2>
 					<div class="video-row no-scrollbar">
-						{#each videoBanners as b}
-							<button class="video-thumb" on:click={() => openVideoCategory(b)}>
-								<img src={b.image} alt={b.name} referrerpolicy="no-referrer" loading="lazy" on:error={(e) => { /** @type {HTMLImageElement} */ (e.currentTarget).hidden = true; }} />
+						{#each videoBanners as b, i}
+							<button class="video-thumb" class:fallback={brokenBanners[i]} on:click={() => openVideoCategory(b)}>
+								{#if !brokenBanners[i]}
+									<img
+										src={b.image}
+										alt={b.name}
+										referrerpolicy="no-referrer"
+										loading="lazy"
+										on:error={() => (brokenBanners = { ...brokenBanners, [i]: true })}
+									/>
+								{/if}
 								<span class="play-ic"><Icon name="play" size={26} /></span>
 								<span class="vt-name">{b.name}</span>
 							</button>
@@ -420,7 +505,7 @@
 					<h2>Рекомендуем для вас</h2>
 					<div class="related-grid">
 						{#each recommended.slice(0, 12) as r (r.id)}
-							<AnimeCard anime={r} type="grid" />
+							<AnimeCard anime={r} />
 						{/each}
 					</div>
 				</section>
@@ -439,7 +524,7 @@
 					</div>
 					<div class="related-grid">
 						{#each related as r (r.id)}
-							<AnimeCard anime={r} type="grid" />
+							<AnimeCard anime={r} />
 						{/each}
 					</div>
 				</section>
@@ -606,7 +691,7 @@
 		align-items: center;
 		gap: 4px;
 		font-weight: 700;
-		color: #ffc107;
+		color: var(--star-color);
 		font-size: 16px;
 	}
 	.badge {
@@ -677,6 +762,11 @@
 		color: var(--text-color);
 		border-radius: 14px;
 		cursor: pointer;
+		transition: transform 0.15s ease, border-color 0.16s ease, color 0.16s ease;
+	}
+	.icon-btn:hover {
+		transform: translateY(-2px);
+		border-color: var(--control-border);
 	}
 	.icon-btn.fav {
 		color: var(--primary-color);
@@ -685,7 +775,7 @@
 	.rate {
 		display: flex;
 		align-items: center;
-		gap: 14px;
+		gap: 10px 14px;
 		flex-wrap: wrap;
 	}
 	.rate-label {
@@ -700,15 +790,16 @@
 	.star {
 		border: none;
 		background: transparent;
+		color: inherit;
 		cursor: pointer;
 		padding: 2px;
-		transition: transform 0.12s ease;
+		transition: transform 0.12s ease, color 0.12s ease;
 	}
 	.star:hover {
 		transform: scale(1.2);
 	}
 	.star.on {
-		color: #ffc107;
+		color: var(--star-color);
 	}
 	.votes {
 		font-size: 13px;
@@ -720,21 +811,21 @@
 		line-height: 1.7;
 		color: var(--secondary-text-color);
 		position: relative;
-		max-height: 110px;
-		overflow: hidden;
 		transition: max-height 0.3s ease;
 	}
-	.desc.expanded {
-		max-height: 2000px;
+	.desc.clamped {
+		max-height: 112px;
+		overflow: hidden;
 	}
-	.desc:not(.expanded)::after {
+	.desc.clamped::after {
 		content: '';
 		position: absolute;
 		bottom: 0;
 		left: 0;
 		right: 0;
-		height: 50px;
+		height: 48px;
 		background: linear-gradient(transparent, var(--background-color));
+		pointer-events: none;
 	}
 	.more-desc {
 		margin-top: 8px;
@@ -802,6 +893,8 @@
 		padding: 8px 14px;
 		border-radius: 10px;
 		background: color-mix(in srgb, var(--primary-color) 12%, transparent);
+		white-space: nowrap;
+		flex-shrink: 0;
 		transition: background 0.2s ease;
 	}
 	.franchise-link:hover {
@@ -901,7 +994,7 @@
 	.video-thumb,
 	.shot {
 		position: relative;
-		border: none;
+		border: 1px solid var(--glass-border);
 		padding: 0;
 		cursor: pointer;
 		border-radius: 14px;
@@ -909,6 +1002,13 @@
 		aspect-ratio: 16 / 9;
 		background: var(--alt-background-color);
 		scroll-snap-align: start;
+	}
+	.video-thumb.fallback {
+		background: linear-gradient(
+			135deg,
+			color-mix(in srgb, var(--primary-color) 28%, var(--alt-background-color)),
+			var(--alt-background-color)
+		);
 	}
 	.video-thumb img,
 	.shot img {

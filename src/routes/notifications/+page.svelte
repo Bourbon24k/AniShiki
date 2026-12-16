@@ -31,6 +31,7 @@
 	let loading = true;
 	let loadingMore = false;
 	let hasMore = true;
+	let failed = false;
 	let refreshing = false;
 	let filter = 'all';
 
@@ -54,6 +55,12 @@
 	}
 
 	$: visible = filter === 'all' ? items : items.filter((n) => group(n) === filter);
+	$: filterCounts = {
+		all: items.length,
+		episode: items.filter((n) => group(n) === 'episode').length,
+		comment: items.filter((n) => group(n) === 'comment').length,
+		friend: items.filter((n) => group(n) === 'friend').length
+	};
 
 	/* ── аккаунт сайта ── */
 
@@ -79,13 +86,17 @@
 	async function loadSite(userId, force = false) {
 		if (userId === siteFor && !force) return;
 		siteFor = userId;
+		failed = false;
 		loading = !force;
 		// Заодно проверяем новые серии у тайтлов из «Смотрю» (сама себя троттлит).
 		await syncEpisodeNotifications().catch(() => {});
-		items = await listNotifications().catch((e) => {
+		try {
+			items = await listNotifications();
+		} catch (e) {
 			console.error('notifications', e);
-			return [];
-		});
+			items = [];
+			failed = true;
+		}
 		hasMore = false;
 		loading = false;
 		markAllRead().catch(() => {});
@@ -110,6 +121,7 @@
 			pageNum = 0;
 			items = [];
 			hasMore = true;
+			failed = false;
 			loading = true;
 		}
 		try {
@@ -126,6 +138,7 @@
 		} catch (e) {
 			console.error('notifications', e);
 			hasMore = false;
+			if (reset) failed = true;
 		}
 		loading = false;
 		loadingMore = false;
@@ -191,7 +204,7 @@
 
 	function siteIcon(type) {
 		if (type === 'friend_request' || type === 'friend_accepted') return 'friends';
-		if (type === 'comment') return 'feed';
+		if (type === 'comment') return 'comment';
 		if (type === 'episode') return 'play';
 		return 'notification';
 	}
@@ -213,7 +226,7 @@
 			<h1>События</h1>
 			<div class="head-actions">
 				<button class="icon" on:click={refresh} disabled={refreshing} aria-label="Обновить">
-					<span class:spinning={refreshing}><Icon name="random" size={17} /></span>
+					<span class:spinning={refreshing}><Icon name="refresh" size={18} /></span>
 				</button>
 				{#if items.length}<button class="clear" on:click={clearAll}>Очистить</button>{/if}
 			</div>
@@ -241,7 +254,9 @@
 			</div>
 		{/if}
 
-		{#if !$userToken && !$siteSession}
+		{#if !$authReady && !$userToken}
+			<Spinner center label="Загрузка…" />
+		{:else if !$userToken && !$siteSession}
 			<div class="empty">
 				<p>Войдите, чтобы видеть события</p>
 				<a class="btn" href="/login">Войти</a>
@@ -251,7 +266,7 @@
 				<div class="filters no-scrollbar">
 					{#each filters as f}
 						<button class="chip" class:active={filter === f.id} on:click={() => (filter = f.id)}>
-							{f.label}
+							{f.label}{#if filterCounts[f.id] > 0 && f.id !== 'all'}<span class="fcnt">{filterCounts[f.id]}</span>{/if}
 						</button>
 					{/each}
 				</div>
@@ -259,12 +274,17 @@
 
 			{#if loading}
 				<Spinner center label="Загрузка…" />
+			{:else if failed && !items.length}
+				<div class="empty">
+					<p>Не удалось загрузить события</p>
+					<button class="btn" on:click={refresh}>Повторить</button>
+				</div>
 			{:else if !visible.length}
 				<p class="empty">{filter === 'all' ? 'Пока ничего не происходило' : 'В этой группе пусто'}</p>
 			{:else if siteOnly}
 				<div class="list">
 					{#each visible as n (notificationKey(n))}
-						<a class="notif" class:new={!n.is_read} href={n.url || '#'}>
+						<a class="notif" class:new={!n.is_read} href={n.url || '/notifications'}>
 							<div class="ico">
 								{#if n.image}
 									<img class="poster" src={n.image} alt="" referrerpolicy="no-referrer" loading="lazy" />
@@ -277,6 +297,7 @@
 								{#if notificationCopy(n).body}<p class="sub">{notificationCopy(n).body}</p>{/if}
 								<span class="time">{timeAgo(new Date(n.created_at).getTime() / 1000)}</span>
 							</div>
+							{#if !n.is_read}<span class="dot"></span>{/if}
 							<button
 								class="drop"
 								aria-label="Убрать"
@@ -391,7 +412,6 @@
 		border: 1px solid color-mix(in srgb, var(--primary-color) 40%, var(--glass-border));
 		background: var(--alt-background-color);
 		color: var(--primary-color);
-		cursor: pointer;
 	}
 	.permission span {
 		flex: 1;
@@ -417,6 +437,9 @@
 		margin-bottom: 16px;
 	}
 	.chip {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
 		white-space: nowrap;
 		padding: 8px 15px;
 		border: 1px solid var(--glass-border);
@@ -426,6 +449,12 @@
 		font-size: 13px;
 		font-weight: 600;
 		cursor: pointer;
+	}
+	.fcnt {
+		font-size: 11px;
+		font-weight: 700;
+		opacity: 0.75;
+		font-variant-numeric: tabular-nums;
 	}
 	.chip.active {
 		background: var(--primary-color);
@@ -523,10 +552,12 @@
 		display: inline-block;
 		margin-top: 14px;
 		padding: 11px 22px;
+		border: none;
 		border-radius: 12px;
 		background: var(--primary-color);
 		color: #fff;
 		font-weight: 700;
+		cursor: pointer;
 	}
 	@media (max-width: 768px) {
 		.inner {

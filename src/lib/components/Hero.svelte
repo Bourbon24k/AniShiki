@@ -1,6 +1,6 @@
 <script>
 	import { onMount, onDestroy } from 'svelte';
-	import { returnEpisodeString, getStatusInfo, parseGenres, thumb } from '$lib/utils';
+	import { returnEpisodeString, getStatusInfo, parseGenres, getNumericWord, thumb } from '$lib/utils';
 	import Icon from './Icon.svelte';
 
 	export let items = [];
@@ -8,23 +8,46 @@
 
 	let active = 0;
 	let timer;
+	let hovered = false;
 
+	$: if (items.length && active >= items.length) active = 0;
 	$: featured = items[active];
+	$: epStr = returnEpisodeString(featured);
+	$: epLabel = (() => {
+		if (epStr === '?') return '';
+		const n = Number(epStr);
+		return Number.isFinite(n) ? `${n} ${getNumericWord(n, ['эпизод', 'эпизода', 'эпизодов'])}` : `${epStr} эп.`;
+	})();
 
 	function go(i) {
+		if (!items.length) return;
 		active = (i + items.length) % items.length;
 		restart();
 	}
 	function restart() {
 		clearInterval(timer);
-		if (items.length > 1) timer = setInterval(() => (active = (active + 1) % items.length), interval);
+		if (items.length > 1 && !hovered) {
+			timer = setInterval(() => {
+				if (typeof document !== 'undefined' && document.hidden) return;
+				active = (active + 1) % items.length;
+			}, interval);
+		}
+	}
+	function onEnter() {
+		hovered = true;
+		clearInterval(timer);
+	}
+	function onLeave() {
+		hovered = false;
+		restart();
 	}
 	onMount(restart);
 	onDestroy(() => clearInterval(timer));
 </script>
 
 {#if featured}
-	<section class="hero">
+	<!-- svelte-ignore a11y-no-static-element-interactions -->
+	<section class="hero" on:pointerenter={onEnter} on:pointerleave={onLeave}>
 		{#each items as it, i}
 			{#if it.image || it.poster}
 				<img
@@ -49,16 +72,18 @@
 			<h1>{featured.title_ru}</h1>
 			{#if featured.title_original}<p class="orig">{featured.title_original}</p>{/if}
 			<div class="meta">
-				{#if featured.grade}<span class="g"><Icon name="star" size={14} fill="#ffc107" />{featured.grade.toFixed(1)}</span>{/if}
+				{#if featured.grade}<span class="g"><Icon name="star" size={14} fill="var(--star-color)" />{featured.grade.toFixed(1)}</span>{/if}
 				{#if featured.year}<span>{featured.year}</span>{/if}
-				<span>{returnEpisodeString(featured)} эпизодов</span>
+				{#if epLabel}<span>{epLabel}</span>{/if}
 				{#if featured.status}<span class="st" style="--c:{getStatusInfo(featured.status).color}">{getStatusInfo(featured.status).text}</span>{/if}
 			</div>
 			{#if featured.description}
-				<p class="desc">{featured.description.slice(0, 240)}</p>
+				<p class="desc">{featured.description}</p>
 			{/if}
 			<div class="genres">
-				{#each parseGenres(featured.genres, 4) as g}<span>{g}</span>{/each}
+				{#each parseGenres(featured.genres, 4) as g}
+					<a class="gchip" href={`/search?genre=${encodeURIComponent(g)}`}>{g}</a>
+				{/each}
 			</div>
 			<div class="cta">
 				<a class="btn primary" href={`/player/${featured.id}`}><Icon name="play" size={20} />Смотреть</a>
@@ -128,15 +153,16 @@
 			linear-gradient(
 				to top,
 				var(--background-color) 0%,
-				color-mix(in srgb, var(--background-color) 72%, transparent) 16%,
-				color-mix(in srgb, var(--background-color) 28%, transparent) 38%,
-				transparent 62%
+				color-mix(in srgb, var(--background-color) 84%, transparent) 22%,
+				color-mix(in srgb, var(--background-color) 42%, transparent) 48%,
+				transparent 72%
 			),
 			linear-gradient(
 				to right,
-				color-mix(in srgb, var(--background-color) 86%, transparent) 0%,
-				color-mix(in srgb, var(--background-color) 44%, transparent) 44%,
-				transparent 74%
+				color-mix(in srgb, var(--background-color) 94%, transparent) 0%,
+				color-mix(in srgb, var(--background-color) 76%, transparent) 38%,
+				color-mix(in srgb, var(--background-color) 32%, transparent) 62%,
+				transparent 82%
 			);
 	}
 	.content {
@@ -144,7 +170,7 @@
 		width: 100%;
 		max-width: 660px;
 		padding: 40px;
-		animation: fadeInUp 0.6s ease both;
+		animation: fadeInUp 0.55s ease backwards;
 	}
 	.eyebrow {
 		display: inline-block;
@@ -159,13 +185,16 @@
 		font-weight: 800;
 		line-height: 1.08;
 		letter-spacing: -1px;
-		text-shadow: 0 4px 30px rgba(0, 0, 0, 0.5);
+		text-shadow: 0 4px 28px rgba(0, 0, 0, 0.45);
 		/* Три строки — предел: дальше заголовок съедает весь блок. */
 		display: -webkit-box;
 		-webkit-line-clamp: 3;
 		line-clamp: 3;
 		-webkit-box-orient: vertical;
 		overflow: hidden;
+	}
+	:global(.light-theme) h1 {
+		text-shadow: none;
 	}
 	.orig {
 		font-size: 15px;
@@ -189,7 +218,7 @@
 		display: flex;
 		align-items: center;
 		gap: 4px;
-		color: #ffc107;
+		color: var(--star-color);
 	}
 	.meta .st {
 		padding: 3px 10px;
@@ -215,13 +244,21 @@
 		gap: 8px;
 		margin: 14px 0 20px;
 	}
-	.genres span {
+	.genres .gchip {
 		padding: 5px 12px;
 		font-size: 12px;
+		font-weight: 600;
 		border-radius: 20px;
+		color: var(--text-color);
 		background: var(--glass-bg);
 		backdrop-filter: blur(10px);
 		border: 1px solid var(--glass-border);
+		transition: border-color 0.18s ease, background 0.18s ease, color 0.18s ease;
+	}
+	.genres .gchip:hover {
+		border-color: var(--primary-color);
+		background: var(--primary-color);
+		color: #fff;
 	}
 	.cta {
 		display: flex;
@@ -264,9 +301,12 @@
 		height: 5px;
 		border: none;
 		border-radius: 4px;
-		background: rgba(255, 255, 255, 0.3);
+		background: color-mix(in srgb, var(--text-color) 28%, transparent);
 		cursor: pointer;
 		transition: background 0.3s ease, width 0.3s ease;
+	}
+	.dots button:hover:not(.on) {
+		background: color-mix(in srgb, var(--text-color) 52%, transparent);
 	}
 	.dots button.on {
 		width: 40px;
@@ -343,10 +383,10 @@
 			background: linear-gradient(
 				to top,
 				var(--background-color) 0%,
-				color-mix(in srgb, var(--background-color) 92%, transparent) 24%,
-				color-mix(in srgb, var(--background-color) 70%, transparent) 50%,
-				color-mix(in srgb, var(--background-color) 34%, transparent) 74%,
-				transparent 97%
+				color-mix(in srgb, var(--background-color) 96%, transparent) 28%,
+				color-mix(in srgb, var(--background-color) 82%, transparent) 56%,
+				color-mix(in srgb, var(--background-color) 42%, transparent) 78%,
+				transparent 98%
 			);
 		}
 		.content {
@@ -367,13 +407,13 @@
 			flex-wrap: nowrap;
 			overflow: hidden;
 		}
-		.genres span {
+		.genres .gchip {
 			flex: none;
 			white-space: nowrap;
 		}
 		/* Четвёртый чип на 375px не помещается и обрезался посреди слова.
 		   Прячем его целиком, а маска справа страхует от длинных названий. */
-		.genres span:nth-child(n + 4) {
+		.genres .gchip:nth-child(n + 4) {
 			display: none;
 		}
 		.genres {

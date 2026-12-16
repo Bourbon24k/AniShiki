@@ -197,7 +197,8 @@ export async function buildPicks({
 		const freshShorts = filterFresh(shorts, taste.seen, shown);
 		if (freshShorts.length >= 4) {
 			pushRow(rows, shown, 'shorts', 'На один вечер', freshShorts, {
-				subtitle: `До 12 серий · ${year - 3}–${year}`
+				subtitle: `До 12 серий · ${year - 3}–${year}`,
+				href: `/search?ep_from=1&ep_to=12&start_year=${year - 3}`
 			});
 		}
 	}
@@ -208,7 +209,8 @@ export async function buildPicks({
 		const freshClassics = filterFresh(classics, taste.seen, shown);
 		if (freshClassics.length >= 4) {
 			pushRow(rows, shown, 'classics', 'Классика, мимо которой прошли', freshClassics, {
-				subtitle: 'Высокие оценки, проверено временем'
+				subtitle: 'Высокие оценки, проверено временем',
+				href: `/search?sort=1&end_year=${year - 5}`
 			});
 		}
 	}
