@@ -10,6 +10,7 @@
 	export let release = null; // site-аккаунту нужен для сохранения title/image
 
 	let open = false;
+	let busy = false;
 
 	export const LISTS = [
 		{ id: 1, label: 'Смотрю', cls: 'watching' },
@@ -24,10 +25,12 @@
 
 	async function pick(id) {
 		open = false;
+		if (busy) return;
 		if (!$userToken && !$siteSession) {
 			showToast('Войдите в аккаунт', 'error');
 			return;
 		}
+		busy = true;
 		const prev = status;
 		status = id;
 		try {
@@ -37,6 +40,8 @@
 		} catch (e) {
 			status = prev;
 			showToast('Ошибка', 'error');
+		} finally {
+			busy = false;
 		}
 	}
 </script>

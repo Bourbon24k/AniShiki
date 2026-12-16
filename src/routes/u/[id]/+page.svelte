@@ -191,8 +191,9 @@
 	// чужим — с кнопкой «Добавить в друзья» на самого себя, без настроек, а
 	// при включённой приватности ещё и без собственной статистики.
 	let loadedFor;
-	$: if ($authReady && id && id !== loadedFor) {
-		loadedFor = id;
+	$: loadKey = id ? `${id}:${$siteSession?.user?.id ?? ''}` : null;
+	$: if ($authReady && loadKey && loadKey !== loadedFor) {
+		loadedFor = loadKey;
 		load(id);
 	}
 </script>

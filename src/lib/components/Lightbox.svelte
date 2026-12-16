@@ -6,13 +6,17 @@
 	export let index = 0;
 	export let open = false;
 
+	$: if (images.length && index >= images.length) index = 0;
+
 	function close() {
 		open = false;
 	}
 	function prev() {
+		if (images.length < 2) return;
 		index = (index - 1 + images.length) % images.length;
 	}
 	function next() {
+		if (images.length < 2) return;
 		index = (index + 1) % images.length;
 	}
 	function onKey(e) {

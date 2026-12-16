@@ -1,6 +1,7 @@
 <script>
-	import { onMount } from 'svelte';
+	import { onMount, onDestroy } from 'svelte';
 	import { getApi } from '$lib/api';
+	import { dedupeById } from '$lib/utils';
 	import { userToken, showToast } from '$lib/stores';
 	import { siteSession } from '$lib/stores/auth';
 	import {
@@ -39,13 +40,19 @@
 
 	async function loadSite() {
 		loading = true;
-		[sFriends, sIncoming, sOutgoing, feed] = await Promise.all([
-			listFriends(),
-			listIncoming(),
-			listOutgoing(),
-			friendsActivity()
-		]);
-		loading = false;
+		try {
+			[sFriends, sIncoming, sOutgoing, feed] = await Promise.all([
+				listFriends(),
+				listIncoming(),
+				listOutgoing(),
+				friendsActivity()
+			]);
+		} catch (e) {
+			console.error('site friends', e);
+			showToast('Не удалось загрузить список друзей', 'error');
+		} finally {
+			loading = false;
+		}
 	}
 
 	const actVerb = { watch: 'смотрит', rate: 'оценил(а)', list: 'обновил(а) список' };
@@ -126,8 +133,8 @@
 				api.profile.getFriends({ id: $userToken.id, page: 0 }).catch(() => null),
 				api.profile.getFriendRequests({ page: 0 }).catch(() => null)
 			]);
-			friends = f?.content || [];
-			requests = r?.content || [];
+			friends = dedupeById(f?.content || []);
+			requests = dedupeById(r?.content || []);
 		} catch (e) {
 			console.error('friends', e);
 		}
@@ -138,7 +145,7 @@
 		try {
 			await getApi().profile.sendFriendRequest(p.id);
 			requests = requests.filter((x) => x.id !== p.id);
-			friends = [p, ...friends];
+			friends = dedupeById([p, ...friends]);
 			showToast('Заявка принята', 'success');
 		} catch {
 			showToast('Ошибка', 'error');
@@ -146,6 +153,7 @@
 	}
 
 	onMount(load);
+	onDestroy(() => clearTimeout(searchTimer));
 </script>
 
 <svelte:head><title>Друзья — AniShiki</title></svelte:head>
@@ -165,10 +173,10 @@
 					<div class="req-list">
 						{#each results as p (p.id)}
 							<div class="req">
-								<div class="req-user">
+								<a href={`/u/${p.id}`} class="req-user">
 									{#if p.avatar_url}<img src={p.avatar_url} alt="" referrerpolicy="no-referrer" />{:else}<span class="ph"><Icon name="user" size={20} /></span>{/if}
 									<span>{p.username}</span>
-								</div>
+								</a>
 								{#if relation(p.id) === 'friend'}
 									<span class="tag">В друзьях</span>
 								{:else if relation(p.id) === 'outgoing'}
@@ -215,10 +223,10 @@
 						<div class="req-list">
 							{#each sIncoming as p (p.id)}
 								<div class="req">
-									<div class="req-user">
+									<a href={`/u/${p.id}`} class="req-user">
 										{#if p.avatar_url}<img src={p.avatar_url} alt="" referrerpolicy="no-referrer" />{:else}<span class="ph"><Icon name="user" size={20} /></span>{/if}
 										<span>{p.username}</span>
-									</div>
+									</a>
 									<div class="req-actions">
 										<button class="accept" on:click={() => respond(p, true)}>Принять</button>
 										<button class="decline" on:click={() => respond(p, false)}>Отклонить</button>
@@ -235,10 +243,10 @@
 						<div class="req-list">
 							{#each sFriends as p (p.id)}
 								<div class="req">
-									<div class="req-user">
+									<a href={`/u/${p.id}`} class="req-user">
 										{#if p.avatar_url}<img src={p.avatar_url} alt="" referrerpolicy="no-referrer" />{:else}<span class="ph"><Icon name="user" size={20} /></span>{/if}
 										<span>{p.username}</span>
-									</div>
+									</a>
 									<button class="decline" on:click={() => unfriend(p)}>Удалить</button>
 								</div>
 							{/each}

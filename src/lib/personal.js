@@ -2,6 +2,7 @@ import { getApi } from '$lib/api';
 import { get } from 'svelte/store';
 import { userToken } from '$lib/stores';
 import { listContinue, tasteSeed } from '$lib/sitedata';
+import { buildFilter } from '$lib/filters';
 
 // Персональные блоки главной: «Продолжить просмотр» и «Рекомендации».
 //
@@ -76,7 +77,7 @@ export async function getRecommendations(limit = 24) {
 
 	/** Высокий рейтинг за вычетом того, что человек уже смотрел. */
 	const topRated = async (seen = new Set()) => {
-		const items = await safe(api.release.filter(0, { sort: 1 }, true).then((r) => unwrap(r?.content)), []);
+		const items = await safe(api.release.filter(0, buildFilter({ sort: 1 }), true).then((r) => unwrap(r?.content)), []);
 		return items.filter((item) => !isSeen(item, seen));
 	};
 
@@ -84,7 +85,7 @@ export async function getRecommendations(limit = 24) {
 	if (get(userToken)) {
 		const data = await safe(api.discover.getRecommendations(0), null);
 		const items = unwrap(data?.content);
-		if (items.length) return { items, personal: true };
+		if (items.length) return { items: items.slice(0, limit), personal: true };
 		return { items: (await topRated()).slice(0, limit), personal: false };
 	}
 

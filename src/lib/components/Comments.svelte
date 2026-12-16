@@ -7,10 +7,9 @@
 	 * поправить и удалить. Голоса в Anixart: 2 — «за», 1 — «против»;
 	 * прежний код слал 1 на плюс, то есть ставил минус.
 	 */
-	import { onMount } from 'svelte';
 	import { getApi } from '$lib/api';
 	import { userToken, showToast } from '$lib/stores';
-	import { timeAgo, fmtNum } from '$lib/utils';
+	import { timeAgo, fmtNum, dedupeById } from '$lib/utils';
 	import { haptic } from '$lib/ios';
 	import Icon from './Icon.svelte';
 	import Spinner from './Spinner.svelte';
@@ -50,12 +49,18 @@
 	let threads = {};
 	/** Раскрытые спойлеры: id → true */
 	let revealed = {};
+	let loadedId = null;
 
 	$: myId = Number($userToken?.id) || null;
+	$: if (releaseId && releaseId !== loadedId) {
+		loadedId = releaseId;
+		load(true);
+	}
 
 	async function load(reset = false) {
 		const api = getApi();
-		if (!api) return;
+		if (!api || !releaseId) return;
+		const targetId = releaseId;
 		if (reset) {
 			pageNum = 0;
 			comments = [];
@@ -64,16 +69,20 @@
 			loading = true;
 		}
 		try {
-			const data = await api.release.getComments({ id: releaseId, page: pageNum, sort });
+			const data = await api.release.getComments({ id: targetId, page: pageNum, sort });
+			if (targetId !== releaseId) return;
 			const list = data?.content || [];
-			comments = reset ? list : [...comments, ...list];
-			hasMore = pageNum < (data?.total_page_count ?? 1) - 1;
+			comments = dedupeById(reset ? list : [...comments, ...list]);
+			const pages = Number(data?.total_page_count) || 0;
+			hasMore = pages > 0 ? pageNum < pages - 1 : list.length >= 25;
 		} catch (e) {
 			console.error('comments', e);
-			hasMore = false;
+			if (targetId === releaseId) hasMore = false;
 		}
-		loading = false;
-		loadingMore = false;
+		if (targetId === releaseId) {
+			loading = false;
+			loadingMore = false;
+		}
 	}
 
 	function more() {
@@ -230,7 +239,7 @@
 			const data = await getApi().release.getCommentReplies({ id, page: 0, sort: 2 });
 			threads = {
 				...threads,
-				[id]: { items: data?.content || [], loading: false, open: true, loaded: true }
+				[id]: { items: dedupeById(data?.content || []), loading: false, open: true, loaded: true }
 			};
 		} catch (e) {
 			console.error('replies', e);
@@ -241,8 +250,6 @@
 	function reveal(id) {
 		revealed = { ...revealed, [id]: true };
 	}
-
-	onMount(() => load(true));
 </script>
 
 <section class="comments">

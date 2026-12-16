@@ -3,6 +3,7 @@ import { supabase } from '$lib/supabase';
 import { siteSession } from '$lib/stores/auth';
 import { notify } from '$lib/notifications';
 import { currentSiteName } from '$lib/stores/auth';
+import { isSiteId } from '$lib/siteprofile';
 
 // Система друзей для аккаунтов сайта (Supabase, таблица friendships).
 
@@ -71,11 +72,16 @@ export async function listOutgoing() {
 
 /** Отправить заявку в друзья. */
 export async function sendRequest(userId) {
-	if (!supabase || !uid()) throw new Error('Нет аккаунта');
+	const me = uid();
+	if (!supabase || !me) throw new Error('Нет аккаунта');
+	if (!isSiteId(userId) || userId === me) throw new Error('Некорректный пользователь');
+	// Не перетираем уже принятую дружбу обратно в pending.
+	const existing = await friendStatusWith(userId);
+	if (existing === 'friends' || existing === 'outgoing') return;
 	const { error } = await supabase
 		.from('friendships')
-		.upsert({ requester: uid(), addressee: userId, status: 'pending' });
-	if (error) throw error;
+		.insert({ requester: me, addressee: userId, status: 'pending' });
+	if (error && error.code !== '23505') throw error;
 	notify(userId, {
 		type: 'friend_request',
 		title: `${currentSiteName() || 'Пользователь'} хочет добавить вас в друзья`,
@@ -85,40 +91,49 @@ export async function sendRequest(userId) {
 
 /** Ответить на входящую заявку. */
 export async function respondRequest(requesterId, accept) {
-	if (!supabase || !uid()) return;
+	const me = uid();
+	if (!supabase || !me || !isSiteId(requesterId)) return;
 	if (accept) {
-		await supabase
+		const { error } = await supabase
 			.from('friendships')
 			.update({ status: 'accepted' })
 			.eq('requester', requesterId)
-			.eq('addressee', uid());
+			.eq('addressee', me);
+		if (error) throw error;
 		// Своя встречная заявка, если она была, иначе навсегда останется
 		// висеть в исходящих.
 		await supabase
 			.from('friendships')
 			.delete()
-			.eq('requester', uid())
+			.eq('requester', me)
 			.eq('addressee', requesterId)
 			.eq('status', 'pending');
 		notify(requesterId, {
 			type: 'friend_accepted',
 			title: `${currentSiteName() || 'Пользователь'} принял вашу заявку в друзья`,
-			url: `/u/${uid()}`
+			url: `/u/${me}`
 		});
 	} else {
-		await supabase.from('friendships').delete().eq('requester', requesterId).eq('addressee', uid());
+		const { error } = await supabase
+			.from('friendships')
+			.delete()
+			.eq('requester', requesterId)
+			.eq('addressee', me);
+		if (error) throw error;
 	}
 }
 
 /** Удалить друга / отменить заявку (в любую сторону). */
 export async function removeFriend(userId) {
-	if (!supabase || !uid()) return;
-	await supabase
+	const me = uid();
+	if (!supabase || !me || !isSiteId(userId)) return;
+	const { error } = await supabase
 		.from('friendships')
 		.delete()
 		.or(
-			`and(requester.eq.${uid()},addressee.eq.${userId}),and(requester.eq.${userId},addressee.eq.${uid()})`
+			`and(requester.eq.${me},addressee.eq.${userId}),and(requester.eq.${userId},addressee.eq.${me})`
 		);
+	if (error) throw error;
 }
 
 /**
@@ -126,7 +141,8 @@ export async function removeFriend(userId) {
  * Нужно профилю, чтобы кнопка знала, что предлагать.
  */
 export async function friendStatusWith(userId) {
-	if (!supabase || !uid() || !userId || userId === uid()) return 'none';
+	const me = uid();
+	if (!supabase || !me || !isSiteId(userId) || userId === me) return 'none';
 	// Именно список, а не maybeSingle: строк может оказаться две — встречные
 	// заявки в обе стороны ключом не запрещены. maybeSingle в этом случае
 	// отдавал ошибку, статус получался 'none', и подружиться из профиля было
@@ -135,12 +151,12 @@ export async function friendStatusWith(userId) {
 		.from('friendships')
 		.select('requester, addressee, status')
 		.or(
-			`and(requester.eq.${uid()},addressee.eq.${userId}),and(requester.eq.${userId},addressee.eq.${uid()})`
+			`and(requester.eq.${me},addressee.eq.${userId}),and(requester.eq.${userId},addressee.eq.${me})`
 		);
 	const rows = data || [];
 	if (!rows.length) return 'none';
 	if (rows.some((r) => r.status === 'accepted')) return 'friends';
 	// При встречных заявках показываем входящую: её можно принять одним нажатием.
-	if (rows.some((r) => r.addressee === uid())) return 'incoming';
+	if (rows.some((r) => r.addressee === me)) return 'incoming';
 	return 'outgoing';
 }

@@ -13,7 +13,11 @@ const OWNER_KEY = 'web_push_owner';
 function account() {
 	const anix = get(userToken);
 	const site = get(siteSession);
-	if (anix) return { owner: `anixart:${anix.id}`, type: 'anixart', token: anix.token || anix };
+	if (anix) {
+		const token = anix.token || anix;
+		const id = anix.id ?? (typeof token === 'string' ? token.slice(0, 12) : '');
+		if (token && id) return { owner: `anixart:${id}`, type: 'anixart', token };
+	}
 	if (site) return { owner: `site:${site.user.id}`, type: 'site', token: site.access_token };
 	return null;
 }
@@ -40,7 +44,7 @@ async function saveSubscription(subscription, current, test = false) {
 		method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${current.token}`, 'X-Account-Type': current.type },
 		body: JSON.stringify({ subscription: subscription.toJSON(), test }), signal: AbortSignal.timeout(20000)
 	});
-	const data = await response.json();
+	const data = await response.json().catch(() => ({}));
 	if (!response.ok) throw new Error(data.error || 'Не удалось подключить уведомления');
 }
 /** @template T @param {() => Promise<T>} work @returns {Promise<T>} */
@@ -57,7 +61,7 @@ export async function refreshPush() {
 	}
 	try {
 		const response = await fetch('/api/push', { signal: AbortSignal.timeout(10000) });
-		const data = await response.json();
+		const data = await response.json().catch(() => ({}));
 		if (!response.ok || !data.publicKey) throw new Error(data.error || 'Фоновая доставка пока недоступна');
 		publicKey = data.publicKey;
 		await syncPushAccount();
@@ -119,7 +123,8 @@ export function enablePush() {
 				subscription = null;
 			}
 			if (!subscription) {
-				const key = Uint8Array.from(atob(publicKey.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+				const padded = publicKey + '='.repeat((4 - (publicKey.length % 4)) % 4);
+				const key = Uint8Array.from(atob(padded.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
 				subscription = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
 			}
 			await saveSubscription(subscription, current, true);

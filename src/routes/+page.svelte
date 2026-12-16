@@ -52,7 +52,10 @@
 		heroLoading = false;
 	}
 
+	let retryCount = 0;
+
 	function retry() {
+		retryCount += 1;
 		clearCatalogCache();
 		loadPopular();
 		picksLoading = true;
@@ -75,12 +78,16 @@
 		}
 		watchingLoading = true;
 		getContinueWatching()
-			.then((r) => (watching = r))
+			.then((r) => {
+				if (key === continueFor) watching = r;
+			})
 			.catch((e) => {
 				console.error('continue watching', e);
-				watching = [];
+				if (key === continueFor) watching = [];
 			})
-			.finally(() => (watchingLoading = false));
+			.finally(() => {
+				if (key === continueFor) watchingLoading = false;
+			});
 	}
 
 	// Подборки ждут готовности авторизации: без неё вкусы аккаунта не видны.
@@ -92,12 +99,16 @@
 		picksFor = key;
 		picksLoading = true;
 		buildPicks({ max: 4 })
-			.then((rows) => (picks = rows))
+			.then((rows) => {
+				if (key === picksFor) picks = rows;
+			})
 			.catch((e) => {
 				console.error('picks', e);
-				picks = [];
+				if (key === picksFor) picks = [];
 			})
-			.finally(() => (picksLoading = false));
+			.finally(() => {
+				if (key === picksFor) picksLoading = false;
+			});
 	}
 
 	onMount(loadPopular);
@@ -152,16 +163,18 @@
 		href={`/search?year=${year}`}
 	/>
 
-	<LazyRow title="Онгоинги" href="/search?type=1" load={() => catalogPageLive({ sort: 0, status_id: 2 }, 0)} />
-	<LazyRow title="Анонсы" href="/search?type=2" load={() => catalogPageLive({ sort: 0, status_id: 3 }, 0)} />
-	<LazyRow title="Завершённые" href="/search?type=3" load={() => catalogPageLive({ sort: 0, status_id: 1 }, 0)} />
-	<LazyRow title="Фильмы" href="/search?type=4" load={() => catalogPageLive({ sort: 0, category_id: 2 }, 0)} />
-	<LazyRow
-		title="Высокие оценки"
-		subtitle="Проверено временем"
-		href="/discover"
-		load={() => catalogPageLive({ sort: 1 }, 0)}
-	/>
+	{#key retryCount}
+		<LazyRow title="Онгоинги" href="/search?type=1" load={() => catalogPageLive({ sort: 0, status_id: 2 }, 0)} />
+		<LazyRow title="Анонсы" href="/search?type=2" load={() => catalogPageLive({ sort: 0, status_id: 3 }, 0)} />
+		<LazyRow title="Завершённые" href="/search?type=3" load={() => catalogPageLive({ sort: 0, status_id: 1 }, 0)} />
+		<LazyRow title="Фильмы" href="/search?type=4" load={() => catalogPageLive({ sort: 0, category_id: 2 }, 0)} />
+		<LazyRow
+			title="Высокие оценки"
+			subtitle="Проверено временем"
+			href="/discover"
+			load={() => catalogPageLive({ sort: 1 }, 0)}
+		/>
+	{/key}
 </div>
 
 <style>

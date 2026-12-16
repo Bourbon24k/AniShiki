@@ -2,7 +2,7 @@
 	import { page } from '$app/stores';
 	import { getApi } from '$lib/api';
 	import { userToken, showToast } from '$lib/stores';
-	import { thumb } from '$lib/utils';
+	import { thumb, dedupeById } from '$lib/utils';
 	import AnimeCard from '$lib/components/AnimeCard.svelte';
 	import Spinner from '$lib/components/Spinner.svelte';
 	import Icon from '$lib/components/Icon.svelte';
@@ -16,33 +16,47 @@
 	let hasMore = true;
 	let isFav = false;
 
-	async function load() {
+	async function load(targetId = id) {
 		loading = true;
+		collection = null;
 		releases = [];
 		pageNum = 0;
+		hasMore = true;
 		try {
 			const api = getApi();
-			const info = await api.collection.info(id);
-			collection = info?.collection;
+			const info = await api.collection.info(targetId);
+			if (targetId !== id) return;
+			collection = info?.collection || null;
 			isFav = !!collection?.is_favorite;
-			const rel = await api.collection.getCollectionReleases(id, 0);
-			releases = rel?.content || [];
-			hasMore = pageNum < (rel?.total_page_count ?? 1) - 1;
+			const rel = await api.collection.getCollectionReleases(targetId, 0);
+			if (targetId !== id) return;
+			const list = rel?.content || [];
+			releases = dedupeById(list);
+			const pages = Number(rel?.total_page_count) || 0;
+			hasMore = pages > 0 ? pageNum < pages - 1 : list.length >= 25;
 		} catch (e) {
 			console.error('collection', e);
+		} finally {
+			if (targetId === id) loading = false;
 		}
-		loading = false;
 	}
 	async function more() {
-		if (!hasMore || loadingMore) return;
+		if (!hasMore || loadingMore || !id) return;
+		const targetId = id;
 		loadingMore = true;
 		pageNum++;
 		try {
-			const rel = await getApi().collection.getCollectionReleases(id, pageNum);
-			releases = [...releases, ...(rel?.content || [])];
-			hasMore = pageNum < (rel?.total_page_count ?? 1) - 1;
-		} catch {}
-		loadingMore = false;
+			const rel = await getApi().collection.getCollectionReleases(targetId, pageNum);
+			if (targetId !== id) return;
+			const list = rel?.content || [];
+			releases = dedupeById([...releases, ...list]);
+			const pages = Number(rel?.total_page_count) || 0;
+			hasMore = pages > 0 ? pageNum < pages - 1 : list.length >= 25;
+		} catch {
+			if (targetId === id) hasMore = false;
+		} finally {
+			if (targetId === id) loadingMore = false;
+		}
 	}
 	async function toggleFav() {
 		if (!$userToken) return showToast('Войдите в аккаунт', 'error');
@@ -60,7 +74,13 @@
 		const el = e.target;
 		if (el.scrollHeight - el.scrollTop - el.clientHeight < 500) more();
 	}
-	$: if (id) load();
+	$: if (id) {
+		load(id);
+	} else {
+		collection = null;
+		releases = [];
+		loading = false;
+	}
 </script>
 
 <svelte:head><title>{collection?.title || 'Коллекция'} — AniShiki</title></svelte:head>
@@ -76,10 +96,12 @@
 				<button class="back" on:click={() => history.back()}><Icon name="back" size={18} /> Назад</button>
 				<h1>{collection.title}</h1>
 				<div class="meta">
-					<a href={`/profile/${collection.creator?.id}`} class="creator">
-						{#if collection.creator?.avatar}<img src={thumb(collection.creator.avatar, { w: 64 })} alt="" referrerpolicy="no-referrer" />{/if}
-						{collection.creator?.login || ''}
-					</a>
+					{#if collection.creator?.id}
+						<a href={`/profile/${collection.creator.id}`} class="creator">
+							{#if collection.creator?.avatar}<img src={thumb(collection.creator.avatar, { w: 64 })} alt="" referrerpolicy="no-referrer" />{/if}
+							{collection.creator?.login || ''}
+						</a>
+					{/if}
 					<span>{collection.release_count ?? releases.length} релизов</span>
 					<span><Icon name="bookmark" size={13} /> {collection.favorites_count ?? 0}</span>
 				</div>

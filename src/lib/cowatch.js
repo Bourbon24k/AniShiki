@@ -48,7 +48,7 @@ export function joinRoom(roomId, identity, h = {}, asHost = false) {
 
 	roomChannel.on('broadcast', { event: 'sync' }, ({ payload }) => {
 		if (channel !== roomChannel) return;
-		if (payload?.from === selfId) return;
+		if (!payload || payload.from === selfId) return;
 		// при hostOnly слушаем только хоста
 		if (get(hostOnly) && payload.from !== get(hostId)) return;
 		hooks.onSync?.(payload);
@@ -74,7 +74,11 @@ export function joinRoom(roomId, identity, h = {}, asHost = false) {
 		// Хост = участник с флагом host, иначе самый ранний по времени входа.
 		// Если создатель ушёл, первый оставшийся становится новым хостом и
 		// продолжает ресинкать комнату вместо «зависшей» сессии.
-		const host = list.find((p) => p.host) || [...list].sort((a, b) => (a.at || 0) - (b.at || 0))[0];
+		const hosts = list.filter((p) => p.host);
+		const pool = hosts.length ? hosts : list;
+		const host = [...pool].sort(
+			(a, b) => (a.at || 0) - (b.at || 0) || String(a.id || '').localeCompare(String(b.id || ''))
+		)[0];
 		hostId.set(host?.id || null);
 		const amHost = host?.id === selfId;
 		if (amHost && !get(isHost)) {
@@ -94,7 +98,12 @@ export function joinRoom(roomId, identity, h = {}, asHost = false) {
 	roomChannel.subscribe(async (status) => {
 		if (channel !== roomChannel) return;
 		if (status === 'SUBSCRIBED') {
-			await roomChannel.track(presence);
+			try {
+				await roomChannel.track(presence);
+			} catch (e) {
+				console.warn('cowatch track', e);
+			}
+			if (channel !== roomChannel) return;
 			coActive.set(true);
 			coRoomId.set(roomId);
 			coStatus.set('connected');

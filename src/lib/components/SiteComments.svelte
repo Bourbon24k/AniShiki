@@ -1,5 +1,4 @@
 <script>
-	import { onMount } from 'svelte';
 	import { siteSession } from '$lib/stores/auth';
 	import { showToast } from '$lib/stores';
 	import { listComments, addComment, deleteComment } from '$lib/sitedata';
@@ -13,13 +12,28 @@
 	let loading = true;
 	let sending = false;
 	let replyTo = null;
+	let loadedId = null;
 
 	$: me = $siteSession?.user?.id;
+	$: if (releaseId && releaseId !== loadedId) {
+		loadedId = releaseId;
+		replyTo = null;
+		text = '';
+		load(releaseId);
+	}
 
-	async function load() {
+	async function load(targetId = releaseId) {
 		loading = true;
-		items = await listComments(releaseId);
-		loading = false;
+		try {
+			const data = await listComments(targetId);
+			if (targetId !== releaseId) return;
+			items = data;
+		} catch (e) {
+			console.error('site comments', e);
+			if (targetId === releaseId) items = [];
+		} finally {
+			if (targetId === releaseId) loading = false;
+		}
 	}
 
 	async function send() {
@@ -57,8 +71,6 @@
 		text = `${comment.author?.username ? `${comment.author.username}, ` : ''}`;
 		document.getElementById('site-comment-input')?.focus();
 	}
-
-	onMount(load);
 </script>
 
 <section class="sc">
@@ -76,9 +88,10 @@
 			bind:value={text}
 			rows="2"
 			maxlength="2000"
-			placeholder="Поделитесь мнением…"
+			disabled={!me}
+			placeholder={me ? 'Поделитесь мнением…' : 'Войдите в аккаунт AniShiki, чтобы комментировать'}
 		></textarea>
-		<button class="send" on:click={send} disabled={sending || !text.trim()}>
+		<button class="send" on:click={send} disabled={!me || sending || !text.trim()}>
 			<Icon name="chevronRight" size={18} />
 		</button>
 	</div>
@@ -91,16 +104,16 @@
 		<div class="list">
 			{#each items as c (c.id)}
 				<div class="c">
-					<div class="av">
+					<a class="av" href={`/u/${c.user_id}`}>
 						{#if c.author?.avatar_url}
 							<img src={c.author.avatar_url} alt="" referrerpolicy="no-referrer" />
 						{:else}
 							<Icon name="user" size={18} />
 						{/if}
-					</div>
+					</a>
 					<div class="body">
 						<div class="meta">
-							<span class="name">{c.author?.username || 'Пользователь'}</span>
+							<a class="name" href={`/u/${c.user_id}`}>{c.author?.username || 'Пользователь'}</a>
 							<span class="time">{fmt(c.created_at)}</span>
 							{#if c.user_id === me}
 								<button class="del" on:click={() => remove(c)} aria-label="Удалить">

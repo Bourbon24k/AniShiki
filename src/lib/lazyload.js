@@ -9,12 +9,12 @@
 
 const MARGIN = 600;
 
-/** Ближайший предок, который реально прокручивается. */
+/** Ближайший предок, который прокручивается (не требуем overflow прямо в момент монтирования). */
 function scrollParent(node) {
 	let el = node?.parentElement;
 	while (el) {
 		const style = getComputedStyle(el);
-		if (/(auto|scroll|overlay)/.test(style.overflowY) && el.scrollHeight > el.clientHeight) return el;
+		if (/(auto|scroll|overlay)/.test(style.overflowY)) return el;
 		el = el.parentElement;
 	}
 	return null;
@@ -31,13 +31,25 @@ export function whenNear(node, callback, { margin = MARGIN, once = false } = {})
 	if (!node || typeof window === 'undefined') return () => {};
 
 	let done = false;
+	let observer = null;
+	let timer = null;
+	const container = scrollParent(node);
+	const target = container || window;
+
+	const cleanup = () => {
+		done = true;
+		clearTimeout(timer);
+		observer?.disconnect();
+		target.removeEventListener('scroll', check);
+		window.removeEventListener('resize', check);
+	};
+
 	const fire = () => {
 		if (done) return;
-		if (once) done = true;
+		if (once) cleanup();
 		callback();
 	};
 
-	let observer = null;
 	if (typeof IntersectionObserver !== 'undefined') {
 		observer = new IntersectionObserver(
 			(entries) => {
@@ -48,7 +60,6 @@ export function whenNear(node, callback, { margin = MARGIN, once = false } = {})
 		observer.observe(node);
 	}
 
-	const container = scrollParent(node);
 	const check = () => {
 		if (done) return;
 		const rect = node.getBoundingClientRect();
@@ -56,17 +67,10 @@ export function whenNear(node, callback, { margin = MARGIN, once = false } = {})
 		if (rect.top - limit < margin) fire();
 	};
 
-	const target = container || window;
 	target.addEventListener('scroll', check, { passive: true });
 	window.addEventListener('resize', check, { passive: true });
 	// Первая проверка сразу: элемент мог оказаться в поле зрения без прокрутки.
-	const timer = setTimeout(check, 60);
+	timer = setTimeout(check, 60);
 
-	return () => {
-		done = true;
-		clearTimeout(timer);
-		observer?.disconnect();
-		target.removeEventListener('scroll', check);
-		window.removeEventListener('resize', check);
-	};
+	return cleanup;
 }

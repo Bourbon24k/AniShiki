@@ -1,7 +1,7 @@
 <script>
 	import { page } from '$app/stores';
 	import { getApi } from '$lib/api';
-	import { thumb } from '$lib/utils';
+	import { thumb, dedupeById } from '$lib/utils';
 	import AnimeCard from '$lib/components/AnimeCard.svelte';
 	import Spinner from '$lib/components/Spinner.svelte';
 	import Icon from '$lib/components/Icon.svelte';
@@ -14,43 +14,56 @@
 	let loadingMore = false;
 	let hasMore = true;
 
-	async function load(reset = true) {
+	async function load(reset = true, targetId = id) {
 		if (reset) {
 			pageNum = 0;
+			franchise = null;
 			releases = [];
 			hasMore = true;
 			loading = true;
 		}
 		try {
 			const api = getApi();
-			const data = await api.release.getRelatedReleases(id, pageNum);
+			const data = await api.release.getRelatedReleases(targetId, pageNum);
+			if (targetId !== id) return;
 			const list = data?.content || [];
-			releases = reset ? list : [...releases, ...list];
-			hasMore = pageNum < (data?.total_page_count ?? 1) - 1;
+			releases = dedupeById(reset ? list : [...releases, ...list]);
+			const pages = Number(data?.total_page_count) || 0;
+			hasMore = pages > 0 ? pageNum < pages - 1 : list.length >= 25;
 			// Мета франшизы (имя/обложка) не приходит в /related — берём из .related первого тайтла.
 			if (reset && !franchise && list[0]) {
 				api.release
 					.info(list[0].id, false)
 					.then((d) => {
-						if (d?.release?.related?.id) franchise = d.release.related;
+						if (targetId === id && d?.release?.related?.id) franchise = d.release.related;
 					})
 					.catch(() => {});
 			}
 		} catch (e) {
 			console.error('franchise', e);
+			if (targetId === id) hasMore = false;
+		} finally {
+			if (targetId === id) {
+				loading = false;
+				loadingMore = false;
+			}
 		}
-		loading = false;
-		loadingMore = false;
 	}
 	function onScroll(e) {
 		const el = e.target;
-		if (hasMore && !loadingMore && el.scrollHeight - el.scrollTop - el.clientHeight < 600) {
+		if (hasMore && !loadingMore && id && el.scrollHeight - el.scrollTop - el.clientHeight < 600) {
 			loadingMore = true;
 			pageNum++;
-			load(false);
+			load(false, id);
 		}
 	}
-	$: if (id) load(true);
+	$: if (id) {
+		load(true, id);
+	} else {
+		franchise = null;
+		releases = [];
+		loading = false;
+	}
 </script>
 
 <svelte:head><title>{franchise?.name_ru || franchise?.name || 'Франшиза'} — AniShiki</title></svelte:head>

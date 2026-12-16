@@ -17,6 +17,7 @@ const PREFIX = 'catalog:';
 const memory = new Map();
 /** @type {Map<string, Promise<any>>} */
 const inflight = new Map();
+let epoch = 0;
 
 function readStore(key) {
 	if (!browser) return null;
@@ -66,12 +67,15 @@ export async function cached(key, loader, onRefresh) {
 function load(key, loader) {
 	const running = inflight.get(key);
 	if (running) return running;
+	const myEpoch = epoch;
 	const promise = loader()
 		.then((value) => {
-			writeStore(key, value);
+			if (myEpoch === epoch) writeStore(key, value);
 			return value;
 		})
-		.finally(() => inflight.delete(key));
+		.finally(() => {
+			if (myEpoch === epoch) inflight.delete(key);
+		});
 	inflight.set(key, promise);
 	return promise;
 }
@@ -86,7 +90,9 @@ function revalidate(key, loader, onRefresh) {
 
 /** Сбросить кэш каталога (смена эндпоинта, ручное обновление). */
 export function clearCatalogCache() {
+	epoch++;
 	memory.clear();
+	inflight.clear();
 	if (!browser) return;
 	try {
 		for (const key of Object.keys(sessionStorage)) {

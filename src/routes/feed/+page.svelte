@@ -4,7 +4,7 @@
 	import { userToken } from '$lib/stores';
 	import { authReady, siteSession } from '$lib/stores/auth';
 	import { friendsActivity } from '$lib/sitedata';
-	import { returnTimeString } from '$lib/utils';
+	import { returnTimeString, dedupeById } from '$lib/utils';
 	import Icon from '$lib/components/Icon.svelte';
 	import Spinner from '$lib/components/Spinner.svelte';
 
@@ -65,26 +65,29 @@
 		try {
 			const data = tab === 'my' && $userToken ? await api.feed.my(pageNum) : await api.feed.latest(pageNum);
 			const list = (data?.content || []).filter((a) => !a.is_deleted);
-			articles = reset ? list : [...articles, ...list];
-			hasMore = pageNum < (data?.total_page_count ?? 1) - 1;
+			articles = dedupeById(reset ? list : [...articles, ...list]);
+			const pages = Number(data?.total_page_count) || 0;
+			hasMore = pages > 0 ? pageNum < pages - 1 : (data?.content || []).length >= 20;
 		} catch (e) {
 			console.error('feed', e);
+			hasMore = false;
 		}
 		loading = false;
 		loadingMore = false;
 	}
 
 	function more() {
-		if (!hasMore || loadingMore) return;
+		if (tab === 'friends' || !hasMore || loadingMore) return;
 		loadingMore = true;
 		pageNum++;
 		load(false);
 	}
 	function setTab(t) {
 		tab = t;
-		load(true);
+		if (t !== 'friends') load(true);
 	}
 	function onScroll(e) {
+		if (tab === 'friends') return;
 		const el = e.target;
 		if (el.scrollHeight - el.scrollTop - el.clientHeight < 600) more();
 	}
@@ -142,7 +145,7 @@
 				{#each articles as a (a.id)}
 					<article class="post glass">
 						<header>
-							<a class="ch" href={a.channel ? `/profile/${a.author?.id || ''}` : '#'}>
+							<a class="ch" href={a.author?.id ? `/profile/${a.author.id}` : '#'}>
 								{#if a.channel?.avatar || a.author?.avatar}
 									<img src={a.channel?.avatar || a.author?.avatar} alt="" referrerpolicy="no-referrer" />
 								{:else}
@@ -150,7 +153,10 @@
 								{/if}
 								<div>
 									<span class="name">{a.channel?.title || a.author?.login || 'Канал'}</span>
-									<span class="time">{returnTimeString((a.creation_date || a.payload?.time) * 1000)}</span>
+									{#if a.creation_date || a.payload?.time}
+										{@const rawTs = Number(a.creation_date || a.payload?.time) || 0}
+										<span class="time">{returnTimeString(rawTs > 1e12 ? rawTs : rawTs * 1000)}</span>
+									{/if}
 								</div>
 							</a>
 						</header>

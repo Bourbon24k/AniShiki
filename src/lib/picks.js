@@ -110,9 +110,10 @@ export async function buildPicks({ max = 6 } = {}) {
 		catalogPage({ sort: 3, season, start_year: year, end_year: year }),
 		[]
 	);
-	if (seasonal.length) {
+	const freshSeasonal = unseen(seasonal, taste.seen);
+	if (freshSeasonal.length) {
 		rows.push(
-			row('season', `${SEASON_NAMES[season]} сезон ${year}`, unseen(seasonal, taste.seen), {
+			row('season', `${SEASON_NAMES[season]} сезон ${year}`, freshSeasonal, {
 				subtitle: 'Выходит прямо сейчас',
 				href: `/search?season=${season}&year=${year}`
 			})

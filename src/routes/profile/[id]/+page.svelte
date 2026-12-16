@@ -116,7 +116,7 @@
 			count: Number(d?.count) || 0
 		})),
 		links: [
-			{ href: `/profile/${profileId}/bookmarks`, label: 'Закладки', icon: 'bookmark', count: bookmarksTotal },
+			{ href: `/profile/${profileId}/bookmarks`, label: 'Закладки', icon: 'bookmark', count: (profile.is_stats_hidden && !isMine) || countsHidden ? null : bookmarksTotal },
 			{ href: `/profile/${profileId}/collections`, label: 'Коллекции', icon: 'collection', count: countsHidden ? null : profile.collection_count },
 			{ href: `/profile/${profileId}/history`, label: 'История', icon: 'history', count: null },
 			{ href: `/profile/${profileId}/votes`, label: 'Оценки', icon: 'star', count: votes.length || null },
@@ -221,14 +221,15 @@
 	 */
 	async function friendAction(action = 'toggle') {
 		if (!$userToken) return showToast('Войдите в аккаунт Anixart', 'error');
+		const targetId = profileId;
 		friendBusy = true;
 		const was = profile.friend_status;
 		try {
 			const api = getApi();
 			const accepting = action === 'toggle' && (was === 1 || was === null || was === undefined);
 			const result = accepting
-				? await api.profile.sendFriendRequest(profileId)
-				: await api.profile.removeFriendRequest(profileId);
+				? await api.profile.sendFriendRequest(targetId)
+				: await api.profile.removeFriendRequest(targetId);
 			// code = 0 только при успехе; всё остальное — отказ сервера
 			// (профиль заблокирован, лимит друзей, заявки запрещены).
 			if (result?.code) {
@@ -237,8 +238,8 @@
 				haptic('medium');
 				showToast(friendResultText(was, action), 'success');
 			}
-			const fresh = await api.profile.info(profileId);
-			if (profileId !== Number($page.params.id)) return;
+			const fresh = await api.profile.info(targetId);
+			if (targetId !== profileId) return;
 			if (fresh?.profile) profile = fresh.profile;
 		} catch (e) {
 			console.error('friend', e);

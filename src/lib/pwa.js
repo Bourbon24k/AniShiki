@@ -145,34 +145,49 @@ export function initPwa(onNavigate) {
 		location.reload();
 	};
 
-	// Клик по системному уведомлению просит открыть конкретный экран.
+	// Клик по системному уведомлению просит открыть конкретный экран (только свой origin).
 	const onMessage = (event) => {
-		if (event.data?.type === 'navigate' && event.data.url) onNavigate?.(event.data.url);
+		if (event.data?.type !== 'navigate' || typeof event.data.url !== 'string') return;
+		try {
+			const parsed = new URL(event.data.url, location.origin);
+			if (parsed.origin !== location.origin) return;
+			onNavigate?.(parsed.pathname + parsed.search + parsed.hash);
+		} catch {
+			/* игнорируем некорректный URL */
+		}
+	};
+
+	let disposed = false;
+	let reg = null;
+	const onUpdateFound = () => {
+		const next = reg?.installing;
+		if (!next) return;
+		next.addEventListener('statechange', () => {
+			// controller есть — значит это обновление, а не первая установка
+			if (next.state === 'installed' && navigator.serviceWorker.controller) {
+				waitingWorker = next;
+				updateReady.set(true);
+			}
+		});
 	};
 
 	navigator.serviceWorker?.ready
 		.then((registration) => {
+			if (disposed) return;
+			reg = registration;
 			if (registration.waiting) {
 				waitingWorker = registration.waiting;
 				updateReady.set(true);
 			}
-			registration.addEventListener('updatefound', () => {
-				const next = registration.installing;
-				if (!next) return;
-				next.addEventListener('statechange', () => {
-					// controller есть — значит это обновление, а не первая установка
-					if (next.state === 'installed' && navigator.serviceWorker.controller) {
-						waitingWorker = next;
-						updateReady.set(true);
-					}
-				});
-			});
+			registration.addEventListener('updatefound', onUpdateFound);
 		})
 		.catch(() => {});
 	navigator.serviceWorker?.addEventListener('controllerchange', onControllerChange);
 	navigator.serviceWorker?.addEventListener('message', onMessage);
 
 	return () => {
+		disposed = true;
+		reg?.removeEventListener('updatefound', onUpdateFound);
 		window.removeEventListener('beforeinstallprompt', onBeforeInstall);
 		window.removeEventListener('appinstalled', onInstalled);
 		document.removeEventListener('visibilitychange', onVisible);

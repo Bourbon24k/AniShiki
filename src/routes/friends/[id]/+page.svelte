@@ -1,17 +1,21 @@
 <script>
-	import { onMount } from 'svelte';
 	import { page } from '$app/stores';
+	import { goto } from '$app/navigation';
 	import { getApi } from '$lib/api';
+	import { dedupeById } from '$lib/utils';
+	import { isSiteId } from '$lib/siteprofile';
 	import ProfileGrid from '$lib/components/ProfileGrid.svelte';
 	import Spinner from '$lib/components/Spinner.svelte';
 
-	$: id = Number($page.params.id);
+	$: rawId = $page.params.id;
+	$: id = Number(rawId);
 	let friends = [];
 	let pageNum = 0;
 	let loading = true;
+	let loadingMore = false;
 	let hasMore = true;
 
-	async function load(reset = true) {
+	async function load(reset = true, targetId = id) {
 		if (reset) {
 			pageNum = 0;
 			friends = [];
@@ -19,26 +23,40 @@
 			loading = true;
 		}
 		try {
-			const data = await getApi().profile.getFriends({ id, page: pageNum });
+			const data = await getApi().profile.getFriends({ id: targetId, page: pageNum });
+			if (targetId !== id) return;
 			const list = data?.content || [];
-			friends = reset ? list : [...friends, ...list];
-			hasMore = pageNum < (data?.total_page_count ?? 1) - 1;
+			friends = dedupeById(reset ? list : [...friends, ...list]);
+			const pages = Number(data?.total_page_count) || 0;
+			hasMore = pages > 0 ? pageNum < pages - 1 : list.length >= 25;
 		} catch (e) {
 			console.error('friends', e);
+			if (targetId === id) hasMore = false;
+		} finally {
+			if (targetId === id) {
+				loading = false;
+				loadingMore = false;
+			}
 		}
-		loading = false;
 	}
 
 	function onScroll(e) {
 		const el = e.target;
-		if (hasMore && el.scrollHeight - el.scrollTop - el.clientHeight < 500) {
+		if (hasMore && !loadingMore && id && el.scrollHeight - el.scrollTop - el.clientHeight < 500) {
+			loadingMore = true;
 			pageNum++;
-			hasMore = false;
-			load(false).then(() => (hasMore = pageNum < 999));
+			load(false, id);
 		}
 	}
 
-	$: if (id) load(true);
+	$: if (isSiteId(rawId)) {
+		goto(`/u/${rawId}/friends`, { replaceState: true });
+	} else if (id) {
+		load(true, id);
+	} else {
+		friends = [];
+		loading = false;
+	}
 </script>
 
 <svelte:head><title>Друзья — AniShiki</title></svelte:head>

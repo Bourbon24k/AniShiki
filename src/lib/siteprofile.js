@@ -36,8 +36,11 @@ function isOnline(lastActiveAt) {
 
 /** 0 — всем, 1 — друзьям, 2 — никому; старые флаги читаем как fallback. */
 function privacyValue(profile, key, legacyKey) {
-	const value = Number(profile?.[key]);
-	if (value === 0 || value === 1 || value === 2) return value;
+	const raw = profile?.[key];
+	if (raw != null && raw !== '') {
+		const value = Number(raw);
+		if (value === 0 || value === 1 || value === 2) return value;
+	}
 	return profile?.[legacyKey] ? 2 : 0;
 }
 
@@ -124,21 +127,27 @@ export async function getSiteProfile(userId) {
 
 	const [lists, ratings, favorites, history, activity, collections, historyStats, historyTotal, friends] =
 		await Promise.all([
-			supabase
-				.from('lists')
-				.select('*')
-				.eq('user_id', userId)
-				.order('updated_at', { ascending: false }),
-			supabase
-				.from('ratings')
-				.select('*')
-				.eq('user_id', userId)
-				.order('updated_at', { ascending: false }),
-			supabase
-				.from('favorites')
-				.select('*')
-				.eq('user_id', userId)
-				.order('created_at', { ascending: false }),
+			statsHidden
+				? { data: [] }
+				: supabase
+						.from('lists')
+						.select('*')
+						.eq('user_id', userId)
+						.order('updated_at', { ascending: false }),
+			statsHidden
+				? { data: [] }
+				: supabase
+						.from('ratings')
+						.select('*')
+						.eq('user_id', userId)
+						.order('updated_at', { ascending: false }),
+			statsHidden
+				? { data: [] }
+				: supabase
+						.from('favorites')
+						.select('*')
+						.eq('user_id', userId)
+						.order('created_at', { ascending: false }),
 			statsHidden
 				? { data: [] }
 				: supabase

@@ -1,6 +1,7 @@
 <script>
 	import { listMyCollections, createCollection, addToCollection } from '$lib/collections';
 	import { showToast } from '$lib/stores';
+	import { siteSession } from '$lib/stores/auth';
 	import Icon from './Icon.svelte';
 
 	export let release;
@@ -9,17 +10,30 @@
 	let items = [];
 	let loading = false;
 	let loaded = false;
+	let loadedUser = null;
 	let creating = false;
 	let title = '';
 	let busy = false;
+
+	$: if (($siteSession?.user?.id || null) !== loadedUser) {
+		loadedUser = $siteSession?.user?.id || null;
+		loaded = false;
+		items = [];
+	}
 
 	async function toggle() {
 		open = !open;
 		if (open && !loaded) {
 			loading = true;
-			items = await listMyCollections().catch(() => []);
-			loaded = true;
-			loading = false;
+			try {
+				items = await listMyCollections();
+				loaded = true;
+			} catch (e) {
+				console.error('collections list', e);
+				showToast('Не удалось загрузить коллекции', 'error');
+			} finally {
+				loading = false;
+			}
 		}
 	}
 
@@ -227,5 +241,19 @@
 	.row:disabled {
 		opacity: 0.6;
 		cursor: default;
+	}
+	@media (max-width: 768px) {
+		.pop {
+			position: fixed;
+			left: 12px;
+			right: 12px;
+			bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+			width: auto;
+			z-index: 320;
+		}
+		.backdrop {
+			z-index: 310;
+			background: rgba(0, 0, 0, 0.45);
+		}
 	}
 </style>

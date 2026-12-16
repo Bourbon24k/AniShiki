@@ -1,6 +1,7 @@
 <script>
 	import { onMount } from 'svelte';
 	import { getApi } from '$lib/api';
+	import { dedupeById } from '$lib/utils';
 	import AnimeCard from '$lib/components/AnimeCard.svelte';
 	import Spinner from '$lib/components/Spinner.svelte';
 
@@ -17,16 +18,23 @@
 
 	let data = null;
 	let loading = true;
+	let failed = false;
 	let active = days[todayIdx][0];
 
-	onMount(async () => {
+	async function load() {
+		loading = true;
+		failed = false;
 		try {
 			data = await getApi().getSchedule();
+			if (!data) failed = true;
 		} catch (e) {
 			console.error('schedule', e);
+			failed = true;
 		}
 		loading = false;
-	});
+	}
+
+	onMount(load);
 </script>
 
 <svelte:head><title>Расписание — AniShiki</title></svelte:head>
@@ -44,12 +52,18 @@
 
 	{#if loading}
 		<Spinner center label="Загрузка…" />
-	{:else if data}
+	{:else if failed || !data}
+		<div class="empty">
+			<p>Не удалось загрузить расписание</p>
+			<button class="retry" on:click={load}>Повторить</button>
+		</div>
+	{:else}
 		{#each days as [key, label]}
 			{#if active === key}
-				{#if data[key]?.length}
+				{@const list = dedupeById(data[key])}
+				{#if list.length}
 					<div class="grid">
-						{#each data[key] as r (r.id)}<AnimeCard anime={r} type="grid" />{/each}
+						{#each list as r (r.id)}<AnimeCard anime={r} type="grid" />{/each}
 					</div>
 				{:else}
 					<p class="empty">На {label.toLowerCase()} ничего не запланировано</p>
@@ -104,6 +118,16 @@
 		text-align: center;
 		padding: 60px;
 		color: var(--secondary-text-color);
+	}
+	.retry {
+		margin-top: 14px;
+		padding: 10px 20px;
+		border: none;
+		border-radius: 12px;
+		background: var(--primary-color);
+		color: #fff;
+		font-weight: 700;
+		cursor: pointer;
 	}
 	@media (max-width: 768px) {
 		.page {

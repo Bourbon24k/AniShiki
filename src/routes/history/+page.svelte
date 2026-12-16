@@ -22,9 +22,15 @@
 	async function load(reset = true) {
 		if (siteOnly) {
 			loading = true;
-			items = await listHistory();
-			hasMore = false;
-			loading = false;
+			try {
+				items = await listHistory();
+			} catch (e) {
+				console.error('site history', e);
+				items = [];
+			} finally {
+				hasMore = false;
+				loading = false;
+			}
 			return;
 		}
 		if (!$userToken) {
@@ -41,9 +47,11 @@
 			const data = await getApi().release.getHistory(pageNum);
 			const list = data?.content || [];
 			items = reset ? list : [...items, ...list];
-			hasMore = pageNum < (data?.total_page_count ?? 1) - 1;
+			const pages = Number(data?.total_page_count) || 0;
+			hasMore = pages > 0 ? pageNum < pages - 1 : list.length >= 25;
 		} catch (e) {
 			console.error('history', e);
+			hasMore = false;
 		}
 		loading = false;
 		loadingMore = false;

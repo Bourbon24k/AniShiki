@@ -1,7 +1,7 @@
 <script>
 	import { onMount } from 'svelte';
 	import { getApi } from '$lib/api';
-	import { collectionSortValues } from '$lib/utils';
+	import { collectionSortValues, dedupeById } from '$lib/utils';
 	import { userToken, showToast } from '$lib/stores';
 	import { authReady, siteSession } from '$lib/stores/auth';
 	import { listMyCollections, listPublicCollections, createCollection } from '$lib/collections';
@@ -12,6 +12,7 @@
 	let pageNum = 0;
 	let sort = 1;
 	let loading = true;
+	let loadingMore = false;
 	let hasMore = true;
 
 	// Коллекции аккаунта сайта живут в Supabase и показываются своими вкладками.
@@ -68,23 +69,27 @@
 		try {
 			const data = await getApi().collection.all(pageNum, sort);
 			const list = data?.content || [];
-			items = reset ? list : [...items, ...list];
-			hasMore = pageNum < (data?.total_page_count ?? 1) - 1;
+			items = dedupeById(reset ? list : [...items, ...list]);
+			const pages = Number(data?.total_page_count) || 0;
+			hasMore = pages > 0 ? pageNum < pages - 1 : list.length >= 25;
 		} catch (e) {
 			console.error('collections', e);
+			hasMore = false;
 		}
 		loading = false;
+		loadingMore = false;
 	}
 	function pickSort(v) {
 		sort = v;
 		load(true);
 	}
 	function onScroll(e) {
+		if (siteOnly || !hasMore || loadingMore || loading) return;
 		const el = e.target;
-		if (hasMore && el.scrollHeight - el.scrollTop - el.clientHeight < 500) {
-			hasMore = false;
+		if (el.scrollHeight - el.scrollTop - el.clientHeight < 500) {
+			loadingMore = true;
 			pageNum++;
-			load(false).then(() => (hasMore = true));
+			load(false);
 		}
 	}
 	onMount(() => {

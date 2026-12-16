@@ -1,6 +1,6 @@
 import { get } from 'svelte/store';
 import { supabase } from '$lib/supabase';
-import { siteSession } from '$lib/stores/auth';
+import { siteSession, siteProfile } from '$lib/stores/auth';
 import { getApi } from '$lib/api';
 import { showLocalNotification } from '$lib/pwa';
 
@@ -131,12 +131,12 @@ export async function notify(userId, { type, title, body, releaseId, image, url 
 }
 
 /** Уведомление самому себе (новые серии). */
-async function notifySelf({ type, title, body, releaseId, image, url, eventKey }) {
-	if (!supabase || !uid()) return;
+async function notifySelf(userId, { type, title, body, releaseId, image, url, eventKey }) {
+	if (!supabase || !userId || uid() !== userId) return false;
 	try {
 		let { error } = await supabase.from('notifications').insert({
-			user_id: uid(),
-			actor_id: uid(),
+			user_id: userId,
+			actor_id: userId,
 			type,
 			title,
 			body: body ?? null,
@@ -148,7 +148,7 @@ async function notifySelf({ type, title, body, releaseId, image, url, eventKey }
 		if (error?.code === '23505') return false;
 		if (error?.code === 'PGRST204' || error?.code === '42703') {
 			// До применения миграции новые серии продолжают работать локально.
-			({ error } = await supabase.from('notifications').insert({ user_id: uid(), actor_id: uid(), type, title, body, release_id: releaseId, image, url }));
+			({ error } = await supabase.from('notifications').insert({ user_id: userId, actor_id: userId, type, title, body, release_id: releaseId, image, url }));
 		}
 		if (error) throw error;
 		return true;
@@ -158,17 +158,19 @@ async function notifySelf({ type, title, body, releaseId, image, url, eventKey }
 	}
 }
 
-function readMarks() {
+function readMarks(userId) {
+	if (!userId) return {};
 	try {
-		return JSON.parse(localStorage.getItem(`${EPISODE_MARK_KEY}:${uid()}`) || '{}');
+		return JSON.parse(localStorage.getItem(`${EPISODE_MARK_KEY}:${userId}`) || '{}');
 	} catch {
 		return {};
 	}
 }
 
-function writeMarks(marks) {
+function writeMarks(userId, marks) {
+	if (!userId) return;
 	try {
-		localStorage.setItem(`${EPISODE_MARK_KEY}:${uid()}`, JSON.stringify(marks));
+		localStorage.setItem(`${EPISODE_MARK_KEY}:${userId}`, JSON.stringify(marks));
 	} catch {
 		/* приватный режим / переполнение */
 	}
@@ -176,8 +178,10 @@ function writeMarks(marks) {
 
 /** Сколько времени осталось до следующей допустимой проверки, мс. */
 export function nextSyncIn() {
+	const userId = uid();
+	if (!userId) return 0;
 	try {
-		const last = Number(localStorage.getItem(`${EPISODE_SYNC_KEY}:${uid()}`) || 0);
+		const last = Number(localStorage.getItem(`${EPISODE_SYNC_KEY}:${userId}`) || 0);
 		return Math.max(0, SYNC_INTERVAL - (Date.now() - last));
 	} catch {
 		return 0;
@@ -186,8 +190,10 @@ export function nextSyncIn() {
 
 /** Разрешить следующей проверке пройти прямо сейчас (кнопка «Обновить»). */
 export function forceNextSync() {
+	const userId = uid();
+	if (!userId) return;
 	try {
-		localStorage.removeItem(`${EPISODE_SYNC_KEY}:${uid()}`);
+		localStorage.removeItem(`${EPISODE_SYNC_KEY}:${userId}`);
 	} catch {
 		/* приватный режим */
 	}
@@ -198,14 +204,16 @@ export function forceNextSync() {
  * Безопасно звать на каждый заход: сама себя троттлит.
  */
 export async function syncEpisodeNotifications() {
-	if (!supabase || !uid()) return 0;
+	const userId = uid();
+	if (!supabase || !userId) return 0;
+	if (get(siteProfile)?.is_episode_notifications_enabled === false) return 0;
 	const api = getApi();
 	if (!api) return 0;
 
 	try {
-		const last = Number(localStorage.getItem(`${EPISODE_SYNC_KEY}:${uid()}`) || 0);
+		const last = Number(localStorage.getItem(`${EPISODE_SYNC_KEY}:${userId}`) || 0);
 		if (Date.now() - last < SYNC_INTERVAL) return 0;
-		localStorage.setItem(`${EPISODE_SYNC_KEY}:${uid()}`, String(Date.now()));
+		localStorage.setItem(`${EPISODE_SYNC_KEY}:${userId}`, String(Date.now()));
 	} catch {
 		/* без localStorage просто идём дальше */
 	}
@@ -213,14 +221,15 @@ export async function syncEpisodeNotifications() {
 	const { data } = await supabase
 		.from('lists')
 		.select('release_id, title')
-		.eq('user_id', uid())
+		.eq('user_id', userId)
 		.eq('status', 1)
 		.order('updated_at', { ascending: false })
 		.limit(SYNC_LIMIT);
+	if (uid() !== userId) return 0;
 	const watching = data || [];
 	if (!watching.length) return 0;
 
-	const marks = readMarks();
+	const marks = readMarks(userId);
 	const firstRun = Object.keys(marks).length === 0;
 	let created = 0;
 
@@ -232,8 +241,10 @@ export async function syncEpisodeNotifications() {
 				.catch(() => null)
 		)
 	);
+	if (uid() !== userId) return 0;
 
 	for (const release of releases) {
+		if (uid() !== userId) return created;
 		if (!release?.id) continue;
 		const update = release.episode_last_update || {};
 		const stamp = Number(update.last_episode_update_date) || 0;
@@ -248,7 +259,7 @@ export async function syncEpisodeNotifications() {
 			? `Вышла ${update.last_episode_update_name}`
 			: 'Вышла новая серия';
 		const url = `/release/${release.id}`;
-		const inserted = await notifySelf({
+		const inserted = await notifySelf(userId, {
 			type: 'episode',
 			title,
 			body,
@@ -264,6 +275,6 @@ export async function syncEpisodeNotifications() {
 		created += 1;
 	}
 
-	writeMarks(marks);
+	if (uid() === userId) writeMarks(userId, marks);
 	return created;
 }

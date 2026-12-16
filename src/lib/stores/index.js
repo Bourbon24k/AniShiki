@@ -1,13 +1,23 @@
 import { writable } from 'svelte/store';
 import { browser } from '$app/environment';
 
+function mergeDefaults(defaults, saved) {
+	if (!defaults || typeof defaults !== 'object' || Array.isArray(defaults)) return saved;
+	if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return defaults;
+	const out = { ...defaults };
+	for (const [k, v] of Object.entries(saved)) {
+		out[k] = k in defaults ? mergeDefaults(defaults[k], v) : v;
+	}
+	return out;
+}
+
 /** localStorage-backed store. */
 function persisted(key, defaultValue) {
 	let initial = defaultValue;
 	if (browser) {
 		try {
 			const raw = localStorage.getItem(key);
-			if (raw != null) initial = JSON.parse(raw);
+			if (raw != null) initial = mergeDefaults(defaultValue, JSON.parse(raw));
 		} catch {
 			initial = defaultValue;
 		}
@@ -70,8 +80,11 @@ export const mobileMenuOpen = writable(false);
 export const profileInfo = writable(null);
 export const toast = writable(null);
 
+let toastTimer = null;
+
 /** Показать всплывающее уведомление. */
 export function showToast(message, type = 'info', timeout = 3000) {
+	clearTimeout(toastTimer);
 	toast.set({ message, type, id: Date.now() });
-	if (timeout) setTimeout(() => toast.set(null), timeout);
+	if (timeout) toastTimer = setTimeout(() => toast.set(null), timeout);
 }

@@ -7,12 +7,20 @@ export const siteSession = writable(null);
 export const siteProfile = writable(null);
 export const authReady = writable(!supabaseEnabled);
 
+let profileReq = 0;
+
 async function loadProfile(userId) {
+	const req = ++profileReq;
 	if (!supabase || !userId) {
 		siteProfile.set(null);
 		return;
 	}
-	const { data } = await supabase.from('profiles').select('*').eq('id', userId).maybeSingle();
+	const { data, error } = await supabase.from('profiles').select('*').eq('id', userId).maybeSingle();
+	if (req !== profileReq || get(siteSession)?.user?.id !== userId) return;
+	if (error) {
+		console.error('load profile', error);
+		return;
+	}
 	if (data) {
 		siteProfile.set(data);
 		return;
@@ -20,7 +28,9 @@ async function loadProfile(userId) {
 	// Строки профиля может не оказаться: так было у всех, кто зарегистрировался
 	// до появления триггера в базе. Без неё профиль отвечал «не найден», поэтому
 	// заводим её на месте, а не полагаемся только на серверную сторону.
-	siteProfile.set(await createProfileRow(userId));
+	const created = await createProfileRow(userId);
+	if (req !== profileReq || get(siteSession)?.user?.id !== userId) return;
+	siteProfile.set(created);
 }
 
 /** Создать недостающую строку профиля для текущего пользователя. */

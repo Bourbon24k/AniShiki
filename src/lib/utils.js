@@ -264,3 +264,14 @@ export function timeAgo(timestampSeconds) {
 	const date = new Date(ms);
 	return `${date.getDate()} ${date.toLocaleDateString('ru-RU', { month: 'short' })} ${date.getFullYear()}`;
 }
+
+/** Отбросить повторы по ключу id (для keyed {#each} с выдачей API). */
+export function dedupeById(list, getKey = (item) => item?.id ?? item?.['@id']) {
+	const seen = new Set();
+	return (list || []).filter((item) => {
+		const key = getKey(item);
+		if (key == null || seen.has(key)) return false;
+		seen.add(key);
+		return true;
+	});
+}

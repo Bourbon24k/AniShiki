@@ -137,10 +137,11 @@ export function swipeBack(node, options = {}) {
 		}
 	}
 
+	const onCancel = () => reset(true);
 	node.addEventListener('touchstart', onStart, { passive: true });
 	node.addEventListener('touchmove', onMove, { passive: false });
 	node.addEventListener('touchend', onEnd, { passive: true });
-	node.addEventListener('touchcancel', () => reset(true), { passive: true });
+	node.addEventListener('touchcancel', onCancel, { passive: true });
 
 	return {
 		update(next = {}) {
@@ -151,6 +152,7 @@ export function swipeBack(node, options = {}) {
 			node.removeEventListener('touchstart', onStart);
 			node.removeEventListener('touchmove', onMove);
 			node.removeEventListener('touchend', onEnd);
+			node.removeEventListener('touchcancel', onCancel);
 		}
 	};
 }
@@ -204,6 +206,7 @@ export function initShell() {
 		} catch {
 			return;
 		}
+		if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
 		if (url.origin === location.origin) return;
 		event.preventDefault();
 		window.open(url.href, '_blank', 'noopener,noreferrer');

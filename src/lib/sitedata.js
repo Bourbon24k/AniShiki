@@ -401,7 +401,8 @@ export async function friendsActivity() {
 /** Загрузить файл аватара в Storage и вернуть публичный URL. */
 export async function uploadAvatar(file) {
 	if (!supabase || !uid()) throw new Error('Нет аккаунта');
-	const ext = (file.name.split('.').pop() || 'jpg').toLowerCase();
+	const name = String(file?.name || '');
+	const ext = name.includes('.') ? name.split('.').pop().toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg' : 'jpg';
 	const path = `${uid()}/avatar_${Date.now()}.${ext}`;
 	const { error } = await supabase.storage.from('avatars').upload(path, file, {
 		upsert: true,
@@ -458,12 +459,15 @@ export async function updateProfile(patch = {}) {
  * дёргают её при каждом заходе, а точность до минуты профилю не нужна.
  */
 let presenceAt = 0;
+let presenceFor = null;
 export async function touchPresence() {
-	if (!supabase || !uid()) return;
-	if (Date.now() - presenceAt < 5 * 60 * 1000) return;
+	const me = uid();
+	if (!supabase || !me) return;
+	if (presenceFor === me && Date.now() - presenceAt < 5 * 60 * 1000) return;
+	presenceFor = me;
 	presenceAt = Date.now();
 	await supabase
 		.from('profiles')
 		.update({ last_active_at: new Date().toISOString() })
-		.eq('id', uid());
+		.eq('id', me);
 }

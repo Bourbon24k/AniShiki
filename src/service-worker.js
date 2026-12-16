@@ -16,9 +16,22 @@ const DATA_CACHE = 'anishiki-data-v1';
 const KEEP = new Set([VERSION_CACHE, IMAGE_CACHE, DATA_CACHE]);
 
 const IMAGE_LIMIT = 220;
+const DATA_LIMIT = 80;
 const SHELL = '/index.html';
 const ASSETS = [...build, ...files];
 const ASSET_SET = new Set(ASSETS);
+
+/** Разрешаем только относительные пути своего origin (защита от open redirect). */
+function safePath(url, fallback = '/notifications') {
+	if (typeof url !== 'string' || !url.trim()) return fallback;
+	try {
+		const parsed = new URL(url, self.location.origin);
+		if (parsed.origin !== self.location.origin) return fallback;
+		return parsed.pathname + parsed.search + parsed.hash;
+	} catch {
+		return fallback;
+	}
+}
 
 // skipWaiting здесь не зовём: страница сама решит, когда применить обновление.
 self.addEventListener('install', (event) => {
@@ -68,19 +81,19 @@ self.addEventListener('push', (event) => {
 				badge: '/icon-192.png',
 				image: payload.image,
 				tag: payload.tag || `push-${Date.now()}`,
-				data: { url: payload.url || '/notifications' }
+				data: { url: safePath(payload.url, '/notifications') }
 			});
 		})()
 	);
 });
 
-/** Не давать кэшу картинок расти бесконечно. */
-async function trimImages() {
-	const cache = await caches.open(IMAGE_CACHE);
+/** Не давать кэшу расти бесконечно. */
+async function trimCache(name, limit) {
+	const cache = await caches.open(name);
 	const keys = await cache.keys();
-	if (keys.length <= IMAGE_LIMIT) return;
+	if (keys.length <= limit) return;
 	// Записи идут в порядке добавления — удаляем самые старые.
-	await Promise.all(keys.slice(0, keys.length - IMAGE_LIMIT).map((k) => cache.delete(k)));
+	await Promise.all(keys.slice(0, keys.length - limit).map((k) => cache.delete(k)));
 }
 
 function isImageRequest(request, url) {
@@ -104,7 +117,7 @@ self.addEventListener('fetch', (event) => {
 	// между версиями, и обновлённая иконка из него уже не вылезет.
 	if (url.origin !== self.location.origin) {
 		if (isImageRequest(request, url)) {
-			event.respondWith(cacheFirstImage(request));
+			event.respondWith(cacheFirstImage(event, request));
 			return;
 		}
 		return;
@@ -114,13 +127,15 @@ self.addEventListener('fetch', (event) => {
 	if (url.pathname.startsWith('/api/')) return;
 	// Оптимизатор картинок Vercel — свой origin, но по сути тот же CDN.
 	if (url.pathname.startsWith('/_vercel/image')) {
-		event.respondWith(cacheFirstImage(request));
+		event.respondWith(cacheFirstImage(event, request));
 		return;
 	}
 
-	// Статика сборки неизменяема (хэш в имени) — cache-first.
+	// Статика сборки неизменяема (хэш в имени) — ищем строго в кэше текущей версии.
 	if (ASSET_SET.has(url.pathname)) {
-		event.respondWith(caches.match(request).then((hit) => hit || fetch(request)));
+		event.respondWith(
+			caches.open(VERSION_CACHE).then((c) => c.match(request)).then((hit) => hit || fetch(request))
+		);
 		return;
 	}
 
@@ -130,10 +145,10 @@ self.addEventListener('fetch', (event) => {
 		return;
 	}
 
-	event.respondWith(networkThenCache(request));
+	event.respondWith(networkThenCache(event, request));
 });
 
-async function cacheFirstImage(request) {
+async function cacheFirstImage(event, request) {
 	const cache = await caches.open(IMAGE_CACHE);
 	const hit = await cache.match(request);
 	// Непрозрачный ответ разрешено отдавать только на no-cors запрос. Раньше
@@ -146,7 +161,9 @@ async function cacheFirstImage(request) {
 		// Непрозрачные ответы (CDN без CORS) тоже кладём: отдать их браузеру
 		// как картинку можно, читать содержимое нам и не нужно.
 		if (response.ok || (response.type === 'opaque' && request.mode === 'no-cors')) {
-			cache.put(request, response.clone()).then(trimImages).catch(() => {});
+			event.waitUntil(
+				cache.put(request, response.clone()).then(() => trimCache(IMAGE_CACHE, IMAGE_LIMIT)).catch(() => {})
+			);
 		}
 		return response;
 	} catch (e) {
@@ -172,16 +189,22 @@ async function navigateWithFallback(event) {
 	}
 }
 
-async function networkThenCache(request) {
+async function networkThenCache(event, request) {
 	try {
 		const response = await fetch(request);
 		if (response.ok) {
-			const cache = await caches.open(DATA_CACHE);
-			cache.put(request, response.clone()).catch(() => {});
+			const clone = response.clone();
+			event.waitUntil(
+				caches
+					.open(DATA_CACHE)
+					.then((c) => c.put(request, clone))
+					.then(() => trimCache(DATA_CACHE, DATA_LIMIT))
+					.catch(() => {})
+			);
 		}
 		return response;
 	} catch (err) {
-		const hit = (await caches.match(request)) || (await caches.open(DATA_CACHE).then((c) => c.match(request)));
+		const hit = await caches.open(DATA_CACHE).then((c) => c.match(request));
 		if (hit) return hit;
 		throw err;
 	}
@@ -192,13 +215,13 @@ async function networkThenCache(request) {
 // Клик по уведомлению должен открывать нужный экран, а не просто приложение.
 self.addEventListener('notificationclick', (event) => {
 	event.notification.close();
-	const target = event.notification.data?.url || '/notifications';
+	const target = safePath(event.notification.data?.url, '/notifications');
 	event.waitUntil(
 		(async () => {
 			const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
 			for (const client of clients) {
 				if ('focus' in client) {
-					client.focus();
+					await client.focus();
 					client.postMessage({ type: 'navigate', url: target });
 					return;
 				}

@@ -1,20 +1,26 @@
 <script>
 	import { onMount } from 'svelte';
 	import { getApi } from '$lib/api';
+	import { showToast } from '$lib/stores';
 	import { returnEpisodeString, getStatusInfo, parseGenres, thumb } from '$lib/utils';
 	import Icon from '$lib/components/Icon.svelte';
 	import Spinner from '$lib/components/Spinner.svelte';
 
 	let release = null;
 	let loading = true;
+	let failed = false;
 
 	async function roll() {
 		loading = true;
+		failed = false;
 		try {
 			const data = await getApi().release.getRandomRelease(true);
-			release = data?.release;
+			if (data?.release) release = data.release;
+			else failed = !release;
 		} catch (e) {
 			console.error('random', e);
+			if (release) showToast('Не удалось загрузить новый релиз', 'error');
+			else failed = true;
 		}
 		loading = false;
 	}
@@ -33,7 +39,12 @@
 
 	{#if loading}
 		<Spinner center label="Подбираем…" />
-	{:else if release}
+	{:else if failed || !release}
+		<div class="empty">
+			<p>Не удалось подобрать релиз</p>
+			<button class="roll" on:click={roll}>Повторить</button>
+		</div>
+	{:else}
 		<a class="card glass" href={`/release/${release.id}`}>
 			<div class="poster">
 				<img src={thumb(release.image, { w: 400 })} alt="" referrerpolicy="no-referrer" decoding="async" />
@@ -151,6 +162,15 @@
 		font-size: 14px;
 		line-height: 1.6;
 		color: var(--secondary-text-color);
+	}
+	.empty {
+		text-align: center;
+		padding: 60px 20px;
+		color: var(--secondary-text-color);
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 14px;
 	}
 	@media (max-width: 768px) {
 		.page {

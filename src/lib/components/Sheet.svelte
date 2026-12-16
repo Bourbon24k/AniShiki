@@ -1,3 +1,7 @@
+<script module>
+	let openSheets = 0;
+</script>
+
 <script>
 	/**
 	 * Нижняя «шторка» в духе iOS: выезжает снизу, тянется пальцем, закрывается
@@ -57,11 +61,25 @@
 	}
 
 	// Пока шторка открыта, страница под ней не должна прокручиваться.
+	// Счётчик нужен, чтобы закрытие одной шторки не снимало блокировку с другой.
+	let counted = false;
 	$: if (typeof document !== 'undefined') {
-		document.body.classList.toggle('sheet-open', open);
+		if (open && !counted) {
+			counted = true;
+			openSheets++;
+			document.body.classList.add('sheet-open');
+		} else if (!open && counted) {
+			counted = false;
+			openSheets = Math.max(0, openSheets - 1);
+			if (openSheets === 0) document.body.classList.remove('sheet-open');
+		}
 	}
 	onDestroy(() => {
-		if (typeof document !== 'undefined') document.body.classList.remove('sheet-open');
+		if (counted && typeof document !== 'undefined') {
+			counted = false;
+			openSheets = Math.max(0, openSheets - 1);
+			if (openSheets === 0) document.body.classList.remove('sheet-open');
+		}
 	});
 </script>
 
@@ -119,7 +137,7 @@
 		box-shadow: 0 -18px 50px rgba(0, 0, 0, 0.45);
 		padding-bottom: env(safe-area-inset-bottom, 0px);
 		transition: transform 0.3s cubic-bezier(0.2, 0.9, 0.2, 1);
-		animation: rise 0.3s cubic-bezier(0.2, 0.9, 0.2, 1) both;
+		animation: rise 0.3s cubic-bezier(0.2, 0.9, 0.2, 1) backwards;
 		will-change: transform;
 	}
 	.sheet.tall {

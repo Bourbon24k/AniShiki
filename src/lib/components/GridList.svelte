@@ -40,7 +40,7 @@
 		const seen = new Set();
 		return (list || []).filter((item) => {
 			const key = item?.id ?? item?.['@id'];
-			if (key == null || seen.has(key)) return key == null;
+			if (key == null || seen.has(key)) return false;
 			seen.add(key);
 			return true;
 		});
