@@ -57,7 +57,10 @@
 
 	const actVerb = { watch: 'смотрит', rate: 'оценил(а)', list: 'обновил(а) список' };
 	function actText(a) {
-		if (a.type === 'rate') return `оценил(а) на ${a.meta}/10`;
+		if (a.type === 'rate') {
+			const v = Number(a.meta);
+			return `оценил(а) на ${a.meta}/${v > 5 ? 10 : 5}`;
+		}
 		if (a.type === 'list') return a.meta || 'обновил(а) список';
 		if (a.type === 'watch') return `смотрит${a.meta ? ' · ' + a.meta : ''}`;
 		return actVerb[a.type] || '';
@@ -239,21 +242,10 @@
 
 				<section>
 					<h2>Мои друзья <span class="cnt">{sFriends.length}</span></h2>
-					{#if sFriends.length}
-						<div class="req-list">
-							{#each sFriends as p (p.id)}
-								<div class="req">
-									<a href={`/u/${p.id}`} class="req-user">
-										{#if p.avatar_url}<img src={p.avatar_url} alt="" referrerpolicy="no-referrer" />{:else}<span class="ph"><Icon name="user" size={20} /></span>{/if}
-										<span>{p.username}</span>
-									</a>
-									<button class="decline" on:click={() => unfriend(p)}>Удалить</button>
-								</div>
-							{/each}
-						</div>
-					{:else}
-						<p class="muted">Друзей пока нет — найдите кого-нибудь через поиск выше.</p>
-					{/if}
+					<ProfileGrid
+						profiles={sFriends.map((p) => ({ id: p.id, login: p.username, avatar: p.avatar_url }))}
+						empty="Друзей пока нет — найдите кого-нибудь через поиск выше."
+					/>
 				</section>
 			{/if}
 		{:else if !$userToken}

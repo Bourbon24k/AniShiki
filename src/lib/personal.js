@@ -66,25 +66,35 @@ export async function getContinueWatching(limit = 20) {
 }
 
 /**
- * Рекомендации. С аккаунтом Anixart — его собственная выдача один в один.
- * Без него: аккаунт сайта → «похожее» по любимым тайтлам, гость → высокий рейтинг.
+ * Рекомендации. С аккаунтом Anixart — его собственная выдача (с отсевом
+ * невышедших анонсов). Без него: аккаунт сайта → «похожее» по любимым тайтлам
+ * с приоритетом свежих и высокооценённых релизов; гость → актуальный топ.
  * @param {number} limit
  * @returns {Promise<{ items: any[], personal: boolean }>}
  */
 export async function getRecommendations(limit = 24) {
 	const api = getApi();
 	if (!api) return { items: [], personal: false };
+	const year = new Date().getFullYear();
 
-	/** Высокий рейтинг за вычетом того, что человек уже смотрел. */
+	const onlyReleased = (list) =>
+		(list || []).filter(
+			(item) => item && item.status?.id !== 3 && (item.episodes_released == null || item.episodes_released > 0)
+		);
+
+	/** Актуальный высокий рейтинг последних лет за вычетом просмотренного. */
 	const topRated = async (seen = new Set()) => {
-		const items = await safe(api.release.filter(0, buildFilter({ sort: 1 }), true).then((r) => unwrap(r?.content)), []);
-		return items.filter((item) => !isSeen(item, seen));
+		const items = await safe(
+			api.release.filter(0, buildFilter({ sort: 1, start_year: year - 2 }), true).then((r) => unwrap(r?.content)),
+			[]
+		);
+		return onlyReleased(items).filter((item) => !isSeen(item, seen));
 	};
 
-	// 1. Anixart отдаёт персональные рекомендации сам — показываем как есть.
+	// 1. Anixart отдаёт персональные рекомендации сам — фильтруем только невышедшие анонсы.
 	if (get(userToken)) {
 		const data = await safe(api.discover.getRecommendations(0), null);
-		const items = unwrap(data?.content);
+		const items = onlyReleased(unwrap(data?.content)).filter((item) => !isSeen(item, new Set()));
 		if (items.length) return { items: items.slice(0, limit), personal: true };
 		return { items: (await topRated()).slice(0, limit), personal: false };
 	}
@@ -98,10 +108,9 @@ export async function getRecommendations(limit = 24) {
 
 	const tally = new Map();
 	for (const release of infos) {
-		const similar = unwrap([
-			...(release?.recommended_releases || []),
-			...(release?.related_releases || [])
-		]);
+		const similar = onlyReleased(
+			unwrap([...(release?.recommended_releases || []), ...(release?.related_releases || [])])
+		);
 		for (const item of similar) {
 			if (isSeen(item, seen)) continue;
 			const entry = tally.get(item.id);
@@ -110,12 +119,24 @@ export async function getRecommendations(limit = 24) {
 		}
 	}
 
+	const recencyBonus = (item) => {
+		const y = Number(item?.year) || 0;
+		if (y >= year) return 1.5;
+		if (y >= year - 1) return 1;
+		if (y >= year - 2) return 0.5;
+		return 0;
+	};
+
 	const items = [...tally.values()]
-		.sort((a, b) => b.hits - a.hits || (Number(b.item.grade) || 0) - (Number(a.item.grade) || 0))
+		.sort(
+			(a, b) =>
+				b.hits + recencyBonus(b.item) - (a.hits + recencyBonus(a.item)) ||
+				(Number(b.item.grade) || 0) - (Number(a.item.grade) || 0)
+		)
 		.map((entry) => entry.item);
 
 	if (items.length < 6) {
-		// «Похожего» почти не нашлось — дополняем высоким рейтингом.
+		// «Похожего» почти не нашлось — дополняем свежим высоким рейтингом.
 		const fill = (await topRated(seen)).filter(
 			(item) => !items.some((existing) => existing.id === item.id)
 		);

@@ -40,7 +40,7 @@
 		picksLoading = true;
 		watchingLoading = !!key;
 		const [rows, cont] = await Promise.all([
-			buildPicks({ max: 6 }).catch((e) => {
+			buildPicks({ max: 6, includeSeason: true, includeClassics: true }).catch((e) => {
 				console.error('picks', e);
 				return [];
 			}),

@@ -3,6 +3,7 @@ import { supabase } from '$lib/supabase';
 import { siteSession } from '$lib/stores/auth';
 import { currentSiteName } from '$lib/stores/auth';
 import { notify } from '$lib/notifications';
+import { canonicalGenre } from '$lib/genres';
 
 // Избранное и история для аккаунта сайта (Supabase). Используются, когда
 // пользователь вошёл через сайт (нет/не используется аккаунт Anixart).
@@ -161,14 +162,14 @@ function fmtPosition(seconds) {
 
 /**
  * Материал для рекомендаций: что пользователю нравится и что он уже видел.
- * @returns {Promise<{ liked: number[], seen: Set<number> }>}
+ * @returns {Promise<{ liked: number[], seen: Set<number>, genres: string[] }>}
  */
 export async function tasteSeed() {
-	if (!supabase || !uid()) return { liked: [], seen: new Set() };
+	if (!supabase || !uid()) return { liked: [], seen: new Set(), genres: [] };
 	const [fav, rated, lists, hist] = await Promise.all([
-		supabase.from('favorites').select('release_id').eq('user_id', uid()).limit(100),
-		supabase.from('ratings').select('release_id, vote').eq('user_id', uid()).limit(200),
-		supabase.from('lists').select('release_id, status').eq('user_id', uid()).limit(200),
+		supabase.from('favorites').select('release_id, genres').eq('user_id', uid()).limit(100),
+		supabase.from('ratings').select('release_id, vote, genres').eq('user_id', uid()).limit(200),
+		supabase.from('lists').select('release_id, status, genres').eq('user_id', uid()).limit(200),
 		supabase
 			.from('history')
 			.select('release_id')
@@ -182,17 +183,37 @@ export async function tasteSeed() {
 		for (const row of source.data || []) if (row.release_id) seen.add(row.release_id);
 	}
 
+	const isHighVote = (v) => (v >= 4 && v <= 5) || v >= 8;
+
+	// Собираем любимые жанры аккаунта сайта — ровно как у Anixart (preferred_genres).
+	const genreTally = new Map();
+	const addGenres = (rows, weight) => {
+		for (const row of rows || []) {
+			for (const raw of String(row.genres || '').split(',')) {
+				const name = canonicalGenre(raw);
+				if (!name) continue;
+				genreTally.set(name, (genreTally.get(name) || 0) + weight);
+			}
+		}
+	};
+	addGenres((rated.data || []).filter((r) => isHighVote(Number(r.vote))), 2);
+	addGenres(fav.data, 2);
+	addGenres((lists.data || []).filter((r) => r.status === 3 || r.status === 1), 1);
+	const genres = [...genreTally.entries()]
+		.sort((a, b) => b[1] - a[1])
+		.map(([name]) => name);
+
 	// Приоритет: высокие оценки → избранное → «просмотрено»/«смотрю» → свежая история.
 	const liked = [];
 	const push = (id) => {
 		if (id && !liked.includes(id)) liked.push(id);
 	};
-	for (const row of (rated.data || []).filter((r) => r.vote >= 8)) push(row.release_id);
+	for (const row of (rated.data || []).filter((r) => isHighVote(Number(r.vote)))) push(row.release_id);
 	for (const row of fav.data || []) push(row.release_id);
 	for (const row of (lists.data || []).filter((r) => r.status === 3 || r.status === 1)) push(row.release_id);
 	for (const row of hist.data || []) push(row.release_id);
 
-	return { liked, seen };
+	return { liked, seen, genres };
 }
 
 // ── Списки по статусам (1 смотрю,2 в планах,3 просмотрено,4 отложено,5 брошено) ──

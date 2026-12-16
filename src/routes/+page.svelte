@@ -19,10 +19,19 @@
 	import Skeleton from '$lib/components/Skeleton.svelte';
 
 	const year = new Date().getFullYear();
-	// Hero и витрина — реальная популярность (sort 3) только среди новинок
-	// текущего года. Прошлый год здесь намеренно не берём: он вытеснял свежие
-	// релизы прошедшими хитами вроде «Поднятия уровня в одиночку 2».
-	const POPULAR_NEW = { sort: 3, start_year: year, end_year: year };
+	const month = new Date().getMonth() + 1;
+	// Сезон Anixart: 1 — Зима (янв-мар), 2 — Весна (апр-июн), 3 — Лето (июл-сен), 4 — Осень (окт-дек).
+	const season = month <= 3 ? 1 : month <= 6 ? 2 : month <= 9 ? 3 : 4;
+	const seasonNames = [null, 'Зимний сезон', 'Весенний сезон', 'Летний сезон', 'Осенний сезон'];
+	// Hero и «Популярные новинки» — реальная популярность (sort 3) текущего сезона
+	// текущего года, без невышедших анонсов (status 3 / 0 серий). В начале нового
+	// сезона, пока вышло мало тайтлов, мягко добираем популярными онгоингами года.
+	const POPULAR_SEASON = { sort: 3, season, start_year: year, end_year: year };
+	const POPULAR_ONGOING = { sort: 3, status_id: 2, start_year: year, end_year: year };
+
+	function onlyReleased(list) {
+		return (list || []).filter((r) => r && r.status?.id !== 3 && (r.episodes_released == null || r.episodes_released > 0));
+	}
 
 	let popular = [];
 	let heroLoading = true;
@@ -41,9 +50,19 @@
 		heroLoading = true;
 		try {
 			// Отдаёт кэш сразу и тихо обновляет его в фоне.
-			popular = await catalogPageLive(POPULAR_NEW, 0, (fresh) => {
-				if (fresh?.length) popular = fresh;
-			});
+			const seasonal = onlyReleased(
+				await catalogPageLive(POPULAR_SEASON, 0, (fresh) => {
+					const released = onlyReleased(fresh);
+					if (released.length >= 8) popular = released;
+				})
+			);
+			if (seasonal.length >= 8) {
+				popular = seasonal;
+			} else {
+				const ongoing = onlyReleased(await catalogPageLive(POPULAR_ONGOING, 0));
+				const seen = new Set(seasonal.map((r) => r.id));
+				popular = [...seasonal, ...ongoing.filter((r) => !seen.has(r.id))];
+			}
 			if (!popular.length) failed = true;
 		} catch (e) {
 			console.error('home popular', e);
@@ -98,7 +117,7 @@
 		if (key === picksFor) return;
 		picksFor = key;
 		picksLoading = true;
-		buildPicks({ max: 4 })
+		buildPicks({ max: 4, includeSeason: false, excludeIds: popular.map((r) => r.id) })
 			.then((rows) => {
 				if (key === picksFor) picks = rows;
 			})
@@ -157,10 +176,11 @@
 
 	<ReleaseRow
 		title="Популярные новинки"
+		subtitle={`${seasonNames[season]} ${year}`}
 		items={popular}
 		loading={heroLoading && !popular.length}
 		numbered
-		href={`/search?year=${year}`}
+		href={`/search?season=${season}&year=${year}`}
 	/>
 
 	{#key retryCount}
@@ -170,9 +190,9 @@
 		<LazyRow title="Фильмы" href="/search?type=4" load={() => catalogPageLive({ sort: 0, category_id: 2 }, 0)} />
 		<LazyRow
 			title="Высокие оценки"
-			subtitle="Проверено временем"
+			subtitle={`Лучшее за ${year - 2}–${year}`}
 			href="/discover"
-			load={() => catalogPageLive({ sort: 1 }, 0)}
+			load={() => catalogPageLive({ sort: 1, start_year: year - 2 }, 0)}
 		/>
 	{/key}
 </div>

@@ -241,10 +241,10 @@ export async function getSiteProfile(userId) {
 		watchedEpisodes,
 		avgRating: Math.round(avgRating * 10) / 10,
 		preferred: preferredGenres([
-			{ rows: ratingRows.filter((r) => r.vote >= 8), weight: 2 },
+			{ rows: ratingRows.filter((r) => (r.vote >= 4 && r.vote <= 5) || r.vote >= 8), weight: 2 },
 			{ rows: favoriteRows, weight: 2 },
 			{ rows: listRows, weight: 1 },
-			{ rows: ratingRows.filter((r) => r.vote < 8), weight: 1 }
+			{ rows: ratingRows.filter((r) => r.vote < 4 || (r.vote > 5 && r.vote < 8)), weight: 1 }
 		]),
 		// Динамика: по одной записи активности на просмотренную серию. Записи
 		// активности появляются только при просмотре через плеер и не раньше

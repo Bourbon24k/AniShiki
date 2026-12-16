@@ -1,17 +1,19 @@
 /**
  * Подборки для главной и обзора.
  *
- * Раньше «рекомендации» были одной строкой: либо выдача Anixart, либо «высокий
- * рейтинг» для всех подряд. Здесь из вкусов человека собирается несколько
- * осмысленных рядов — «потому что вы смотрели X», «ещё экшена», «сезон сейчас»
- * — а гостю показывается витрина, которая хотя бы меняется день ото дня.
+ * Собирает актуальные и персональные ряды для обоих аккаунтов (Anixart и AniShiki)
+ * и для гостей: живые рекомендации, текущий сезон, «похожее», свежие новинки в
+ * любимых жанрах (за последние 2 года), короткие тайтлы и классику. Повторы
+ * между соседними рядами и невышедшие анонсы отфильтровываются.
  */
 import { get } from 'svelte/store';
 import { getApi } from './api';
 import { userToken } from './stores';
+import { siteSession } from './stores/auth';
 import { catalogPage } from './catalog';
 import { FEATURED_GENRES } from './genres';
 import { tasteSeed } from './sitedata';
+import { getRecommendations } from './personal';
 
 const ROW_LIMIT = 20;
 
@@ -29,12 +31,16 @@ async function safe(promise, fallback) {
 	}
 }
 
-/** Текущий сезон по календарю: 1 — зима, 2 — весна, 3 — лето, 4 — осень. */
+/**
+ * Текущий аниме-сезон Anixart: 1 — Зима (янв–мар), 2 — Весна (апр–июн),
+ * 3 — Лето (июл–сен), 4 — Осень (окт–дек).
+ * Раньше декабрь попадал в зиму и показывал прошлогодние/январские релизы.
+ */
 export function currentSeason() {
-	const month = new Date().getMonth();
-	if (month <= 1 || month === 11) return 1;
-	if (month <= 4) return 2;
-	if (month <= 7) return 3;
+	const month = new Date().getMonth(); // 0..11
+	if (month <= 2) return 1;
+	if (month <= 5) return 2;
+	if (month <= 8) return 3;
 	return 4;
 }
 
@@ -42,8 +48,8 @@ const SEASON_NAMES = { 1: 'Зимний', 2: 'Весенний', 3: 'Летни�
 
 /**
  * Вкусы пользователя: любимые жанры и то, что он уже смотрел.
- * У Anixart они посчитаны на сервере (preferred_genres), у аккаунта сайта —
- * собираются из списков через tasteSeed().
+ * У Anixart жанры приходят с сервера (preferred_genres), у AniShiki —
+ * собираются из списков, оценок и избранного через tasteSeed().
  *
  * @returns {Promise<{ genres: string[], seen: Set<number>, liked: number[] }>}
  */
@@ -63,122 +69,158 @@ export async function tasteProfile() {
 				.map((g) => g.name);
 			const seen = new Set(unwrap(profile.history).map((r) => Number(r.id)));
 			const liked = unwrap(profile.votes)
-				.filter((r) => Number(r.your_vote ?? r.vote ?? 0) >= 4)
+				.filter((r) => Number(r.my_vote ?? r.your_vote ?? r.vote ?? 0) >= 4)
 				.map((r) => Number(r.id));
 			return { genres: [...new Set(genres)], seen, liked };
 		}
 	}
-	const { liked, seen } = await safe(tasteSeed(), { liked: [], seen: new Set() });
-	return { genres: [], seen: seen instanceof Set ? seen : new Set(), liked: liked || [] };
+	const { liked, seen, genres } = await safe(tasteSeed(), { liked: [], seen: new Set(), genres: [] });
+	return {
+		genres: genres || [],
+		seen: seen instanceof Set ? seen : new Set(),
+		liked: liked || []
+	};
 }
 
-/** Уже в списках/истории — в подборке такому не место. */
-function unseen(items, seen) {
-	return items.filter(
-		(item) =>
-			item &&
-			item.id &&
-			!seen.has(Number(item.id)) &&
-			item.is_viewed !== true &&
-			!(Number(item.profile_list_status) > 0)
-	);
+/** Только вышедшие релизы (без анонсов с 0 серий), не в списках и не показанные выше. */
+function filterFresh(items, seen, shown) {
+	return (items || []).filter((item) => {
+		if (!item?.id) return false;
+		const id = Number(item.id);
+		if (seen.has(id) || shown.has(id)) return false;
+		if (item.is_viewed === true || Number(item.profile_list_status) > 0) return false;
+		if (item.status?.id === 3 || item.episodes_released === 0) return false;
+		return true;
+	});
 }
 
-/** Ряд подборки. @returns {{ id: string, title: string, subtitle?: string, href?: string, items: any[] }} */
-function row(id, title, items, extra = {}) {
-	return { id, title, items: items.slice(0, ROW_LIMIT), ...extra };
+/** Ряд подборки + регистрация показанных id, чтобы не плодить дубли между рядами. */
+function pushRow(rows, shown, id, title, items, extra = {}) {
+	const sliced = items.slice(0, ROW_LIMIT);
+	for (const item of sliced) shown.add(Number(item.id));
+	rows.push({ id, title, items: sliced, ...extra });
 }
 
 /**
- * Готовые ряды подборок. Персональные, если есть чем персонализировать,
- * иначе — витрина «на любой вкус», стабильная в пределах суток.
+ * Готовые актуальные ряды подборок. Персональные для обоих аккаунтов (Anixart и
+ * AniShiki), а для гостей — свежая витрина последних лет, меняющаяся по дням.
  *
- * @param {{ max?: number }} opts
+ * @param {{ max?: number, includeSeason?: boolean, includeClassics?: boolean, excludeIds?: number[] }} [opts]
  * @returns {Promise<Array<{id: string, title: string, subtitle?: string, href?: string, items: any[]}>>}
  */
-export async function buildPicks({ max = 6 } = {}) {
+export async function buildPicks({
+	max = 6,
+	includeSeason = true,
+	includeClassics = false,
+	excludeIds = []
+} = {}) {
 	const api = getApi();
 	if (!api) return [];
 
+	const loggedIn = Boolean(get(userToken) || get(siteSession));
 	const taste = await tasteProfile();
 	const year = new Date().getFullYear();
 	const season = currentSeason();
+	const shown = new Set((excludeIds || []).map(Number).filter(Boolean));
 	const rows = [];
 
-	// 1. Сезон, который идёт прямо сейчас — самое живое, что можно показать.
-	const seasonal = await safe(
-		catalogPage({ sort: 3, season, start_year: year, end_year: year }),
-		[]
-	);
-	const freshSeasonal = unseen(seasonal, taste.seen);
-	if (freshSeasonal.length) {
-		rows.push(
-			row('season', `${SEASON_NAMES[season]} сезон ${year}`, freshSeasonal, {
+	// 1. Персональные рекомендации (Anixart /discover/recommendations или мульти-сид AniShiki).
+	if (loggedIn) {
+		const rec = await safe(getRecommendations(ROW_LIMIT + 10), { items: [], personal: false });
+		const freshRec = filterFresh(rec.items, taste.seen, shown);
+		if (freshRec.length >= 4) {
+			pushRow(rows, shown, 'recommended', 'Рекомендации для вас', freshRec, {
+				subtitle: rec.personal ? 'По вашим оценкам и просмотрам' : `Лучшее за ${year - 2}–${year}`,
+				href: '/discover'
+			});
+		}
+	}
+
+	// 2. Сезон, который идёт прямо сейчас (на главной уже показан в «Популярных новинках»).
+	if (includeSeason) {
+		const seasonal = await safe(
+			catalogPage({ sort: 3, season, start_year: year, end_year: year }),
+			[]
+		);
+		const freshSeasonal = filterFresh(seasonal, taste.seen, shown);
+		if (freshSeasonal.length >= 4) {
+			pushRow(rows, shown, 'season', `${SEASON_NAMES[season]} сезон ${year}`, freshSeasonal, {
 				subtitle: 'Выходит прямо сейчас',
 				href: `/search?season=${season}&year=${year}`
-			})
-		);
+			});
+		}
 	}
 
-	// 2. «Потому что вы смотрели…» — от конкретного тайтла, а не абстрактно.
-	if (taste.liked.length) {
+	// 3. «Похоже на …» — от конкретного понравившегося тайтла.
+	if (taste.liked.length && rows.length < max) {
 		const seedId = taste.liked[Math.floor(Math.random() * Math.min(taste.liked.length, 5))];
 		const seed = await safe(api.release.info(seedId, true).then((d) => d?.release), null);
-		const similar = unseen(
+		const similar = filterFresh(
 			unwrap([...(seed?.recommended_releases || []), ...(seed?.related_releases || [])]),
-			taste.seen
+			taste.seen,
+			shown
 		);
 		if (seed && similar.length >= 4) {
-			rows.push(
-				row('similar', `Похоже на «${seed.title_ru || seed.title_original}»`, similar, {
-					subtitle: 'Потому что вам это понравилось',
-					href: `/release/${seed.id}`
-				})
-			);
+			pushRow(rows, shown, 'similar', `Похоже на «${seed.title_ru || seed.title_original}»`, similar, {
+				subtitle: 'Потому что вам это понравилось',
+				href: `/release/${seed.id}`
+			});
 		}
 	}
 
-	// 3. Любимые жанры — по одному ряду на жанр.
+	// 4. Актуальные новинки в любимых жанрах (за последние 2 года, без застоя 2010-х).
 	const genres = taste.genres.length ? taste.genres : dailyGenres(2);
 	for (const genre of genres.slice(0, 2)) {
-		const items = await safe(catalogPage({ sort: 3, genres: [genre] }), []);
-		const fresh = unseen(items, taste.seen);
+		if (rows.length >= max) break;
+		let items = await safe(catalogPage({ sort: 3, genres: [genre], start_year: year - 2 }), []);
+		let fresh = filterFresh(items, taste.seen, shown);
+		if (fresh.length < 4) {
+			items = await safe(catalogPage({ sort: 3, genres: [genre] }), []);
+			fresh = filterFresh(items, taste.seen, shown);
+		}
 		if (fresh.length >= 4) {
-			rows.push(
-				row(`genre:${genre}`, capitalize(genre), fresh, {
-					subtitle: taste.genres.length ? 'Вы часто это смотрите' : 'Жанр дня',
-					href: `/search?genre=${encodeURIComponent(genre)}`
-				})
-			);
+			pushRow(rows, shown, `genre:${genre}`, capitalize(genre), fresh, {
+				subtitle: taste.genres.length
+					? `Свежее в любимом жанре (${year - 2}–${year})`
+					: `Жанр дня · ${year - 2}–${year}`,
+				href: `/search?genre=${encodeURIComponent(genre)}`
+			});
 		}
 	}
 
-	// 4. Проверенная классика — то, что стоит посмотреть хоть раз.
-	const classics = await safe(catalogPage({ sort: 1, end_year: year - 5 }), []);
-	const freshClassics = unseen(classics, taste.seen);
-	if (freshClassics.length >= 4) {
-		rows.push(
-			row('classics', 'Классика, мимо которой прошли', freshClassics, {
-				subtitle: 'Высокие оценки, вышло давно'
-			})
+	// 5. Свежие короткие тайтлы — «на один вечер».
+	if (rows.length < max) {
+		const shorts = await safe(
+			catalogPage({ sort: 3, episodes_from: 1, episodes_to: 12, start_year: year - 3 }),
+			[]
 		);
+		const freshShorts = filterFresh(shorts, taste.seen, shown);
+		if (freshShorts.length >= 4) {
+			pushRow(rows, shown, 'shorts', 'На один вечер', freshShorts, {
+				subtitle: `До 12 серий · ${year - 3}–${year}`
+			});
+		}
 	}
 
-	// 5. Короткие тайтлы — «на один вечер».
-	const shorts = await safe(catalogPage({ sort: 1, episodes_from: 1, episodes_to: 12 }), []);
-	const freshShorts = unseen(shorts, taste.seen);
-	if (freshShorts.length >= 4) {
-		rows.push(row('shorts', 'На один вечер', freshShorts, { subtitle: 'До 12 серий' }));
+	// 6. Классика — опционально (на /discover), чтобы главная оставалась свежей.
+	if (includeClassics && rows.length < max) {
+		const classics = await safe(catalogPage({ sort: 1, end_year: year - 5 }), []);
+		const freshClassics = filterFresh(classics, taste.seen, shown);
+		if (freshClassics.length >= 4) {
+			pushRow(rows, shown, 'classics', 'Классика, мимо которой прошли', freshClassics, {
+				subtitle: 'Высокие оценки, проверено временем'
+			});
+		}
 	}
 
 	return rows.slice(0, max);
 }
 
-/** Коллекции Anixart для витрины «Подборки недели». */
+/** Коллекции Anixart для витрины: популярные за текущий сезон (sort 3). */
 export async function popularCollections(limit = 12) {
 	const api = getApi();
 	if (!api) return [];
-	const data = await safe(api.collection.all(0, 2), null);
+	const data = await safe(api.collection.all(0, 3), null);
 	return (data?.content || []).slice(0, limit);
 }
 

@@ -95,11 +95,10 @@
 			id: r.id,
 			title: r.title_ru,
 			image: r.image,
-			// Оценки сайта десятибалльные, звёзд пять — приводим к общей шкале,
-			// а точное значение оставляем подписью: 5 из 10 иначе неотличимо
-			// от 6 из 10, обе округляются до трёх звёзд.
-			stars: Math.round(r.vote / 2),
-			label: `${r.vote}/10`,
+			// На странице релиза оба аккаунта ставят 1–5 звёзд. Старые оценки
+			// 6–10 мягко приводим к пятизвёздочной шкале с подписью.
+			stars: r.vote > 5 ? Math.round(r.vote / 2) : r.vote,
+			label: r.vote > 5 ? `${r.vote}/10` : undefined,
 			dateMs: r.ratedAt ? Date.parse(r.ratedAt) : null
 		})),
 		history: profile.history,

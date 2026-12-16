@@ -445,7 +445,7 @@
 				</section>
 			{/if}
 
-			{#if $siteSession}
+			{#if !$userToken && $siteSession}
 				<SiteComments releaseId={release.id} {release} />
 			{:else}
 				<Comments {releaseId} />

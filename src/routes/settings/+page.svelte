@@ -484,6 +484,7 @@
 
 		{#if $userToken}
 			<section class="card">
+				<h2>Аккаунт Anixart</h2>
 				<a class="account" href={`/profile/${$userToken.id}`}>
 					<div class="ava">
 						{#if me?.avatar || $userToken.avatar}
@@ -540,6 +541,7 @@
 			</section>
 		{:else}
 			<section class="card">
+				<h2>Аккаунт Anixart</h2>
 				<a class="login-cta" href="/login">Войти в аккаунт Anixart</a>
 				<p class="hint center">С аккаунтом синхронизируются списки, оценки и комментарии.</p>
 			</section>
@@ -549,7 +551,7 @@
 			<section class="card">
 				<h2>Аккаунт AniShiki</h2>
 				{#if $siteSession}
-					<div class="account static">
+					<a class="account" href={`/u/${$siteSession.user.id}`}>
 						<div class="ava">
 							{#if $siteProfile?.avatar_url}
 								<img src={$siteProfile.avatar_url} alt="" referrerpolicy="no-referrer" />
@@ -559,15 +561,11 @@
 						</div>
 						<div class="who">
 							<span class="login">{currentSiteName()}</span>
-							<span class="sub">{$siteSession.user?.email}</span>
+							<span class="sub">{$siteProfile?.status || 'Открыть профиль'}</span>
 						</div>
-					</div>
+						<Icon name="chevronRight" size={20} />
+					</a>
 					<div class="rows">
-						<a class="row" href={`/u/${$siteSession.user.id}`}>
-							<Icon name="settings" size={18} />
-							<span>Профиль и статистика</span>
-							<Icon name="chevronRight" size={17} />
-						</a>
 						<button class="row" on:click={() => siteAvatarInput.click()} disabled={siteAvatarBusy}>
 							<Icon name="user" size={18} />
 							<span>Аватар</span>

@@ -1,17 +1,19 @@
 <script>
 	import { page } from '$app/stores';
 	import { getApi } from '$lib/api';
+	import { dedupeById } from '$lib/utils';
 	import CollectionCard from '$lib/components/CollectionCard.svelte';
 	import Spinner from '$lib/components/Spinner.svelte';
-	import Icon from '$lib/components/Icon.svelte';
+	import ProfileSubPage from '$lib/components/ProfileSubPage.svelte';
 
 	$: id = Number($page.params.id);
 	let items = [];
 	let pageNum = 0;
 	let loading = true;
+	let loadingMore = false;
 	let hasMore = true;
 
-	async function load(reset = true) {
+	async function load(reset = true, targetId = id) {
 		if (reset) {
 			pageNum = 0;
 			items = [];
@@ -19,64 +21,53 @@
 			loading = true;
 		}
 		try {
-			const data = await getApi().collection.getUserCollections(id, pageNum);
+			const data = await getApi().collection.getUserCollections(targetId, pageNum);
+			if (targetId !== id) return;
 			const list = data?.content || [];
-			items = reset ? list : [...items, ...list];
-			hasMore = pageNum < (data?.total_page_count ?? 1) - 1;
+			items = dedupeById(reset ? list : [...items, ...list]);
+			const pages = Number(data?.total_page_count) || 0;
+			hasMore = pages > 0 ? pageNum < pages - 1 : list.length >= 25;
 		} catch (e) {
 			console.error(e);
+			if (targetId === id) hasMore = false;
+		} finally {
+			if (targetId === id) {
+				loading = false;
+				loadingMore = false;
+			}
 		}
+	}
+	function more() {
+		if (!hasMore || loadingMore || !id) return;
+		loadingMore = true;
+		pageNum++;
+		load(false, id);
+	}
+	$: if (id) load(true, id);
+	else {
+		items = [];
 		loading = false;
 	}
-	function onScroll(e) {
-		const el = e.target;
-		if (hasMore && el.scrollHeight - el.scrollTop - el.clientHeight < 500) {
-			hasMore = false;
-			pageNum++;
-			load(false).then(() => (hasMore = true));
-		}
-	}
-	$: if (id) load(true);
 </script>
 
-<svelte:head><title>Коллекции — AniShiki</title></svelte:head>
-<div class="page" on:scroll={onScroll}>
-	<div class="inner">
-		<a class="back" href={`/profile/${id}`}><Icon name="back" size={18} /> Профиль</a>
-		<h1>Коллекции</h1>
-		{#if loading}
-			<Spinner center label="Загрузка…" />
-		{:else if items.length === 0}
-			<p class="empty">Нет коллекций</p>
-		{:else}
-			<div class="grid">{#each items as c (c.id)}<CollectionCard collection={c} />{/each}</div>
+<ProfileSubPage backHref={`/profile/${id}`} title="Коллекции">
+	{#if loading}
+		<Spinner center label="Загрузка…" />
+	{:else if items.length === 0}
+		<p class="empty">Нет коллекций</p>
+	{:else}
+		<div class="grid">{#each items as c (c.id)}<CollectionCard collection={c} />{/each}</div>
+		{#if hasMore}
+			<div class="more-wrap">
+				<button class="more-btn" on:click={more} disabled={loadingMore}>
+					{loadingMore ? 'Загрузка…' : 'Показать ещё'}
+				</button>
+			</div>
 		{/if}
-	</div>
-</div>
+	{/if}
+</ProfileSubPage>
 
 <style>
-	.page {
-		height: 100%;
-		overflow-y: auto;
-	}
-	.inner {
-		max-width: 1400px;
-		margin: 0 auto;
-		padding: 20px 24px 40px;
-	}
-	.back {
-		display: inline-flex;
-		align-items: center;
-		gap: 6px;
-		color: var(--secondary-text-color);
-		font-size: 14px;
-		margin-bottom: 12px;
-	}
-	h1 {
-		font-size: 28px;
-		font-weight: 800;
-		margin-bottom: 18px;
-	}
 	.grid {
 		display: grid;
 		grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
@@ -87,16 +78,28 @@
 		padding: 60px;
 		color: var(--secondary-text-color);
 	}
+	.more-wrap {
+		display: flex;
+		justify-content: center;
+		padding: 20px 0 8px;
+	}
+	.more-btn {
+		padding: 10px 22px;
+		border: 1px solid var(--glass-border);
+		border-radius: 12px;
+		background: var(--alt-background-color);
+		color: var(--text-color);
+		font-weight: 600;
+		font-size: 13.5px;
+		cursor: pointer;
+	}
+	.more-btn:disabled {
+		opacity: 0.6;
+	}
 	@media (max-width: 768px) {
-		.inner {
-			padding: 14px 12px 32px;
-		}
 		.grid {
 			grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
 			gap: 12px;
-		}
-		h1 {
-			font-size: 22px;
 		}
 	}
 </style>
